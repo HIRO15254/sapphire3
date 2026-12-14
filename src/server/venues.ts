@@ -2,8 +2,8 @@
 import type { z } from "zod";
 import type { createVenueSchema, renameVenueSchema } from "../shared/schemas";
 import type { NoteListItem, Page, Venue } from "../shared/types";
-import { all, run, violationOf } from "./d1";
-import { conflict, rejectNoChange } from "./errors";
+import { all, first, run, violationOf } from "./d1";
+import { conflict, notFound, rejectNoChange } from "./errors";
 
 /** 名前順。削除済みは含めない。 */
 export async function listVenues(ownerId: string): Promise<Array<Venue>> {
@@ -19,7 +19,55 @@ export async function getVenueDetail(
   venueId: string,
   cursor: string | null,
 ): Promise<{ venue: Venue; notes: Page<NoteListItem> }> {
-  throw new Error("未実装");
+  const venue = await first<Venue>(
+    "SELECT id,name,version FROM venues WHERE owner_id=?1 AND id=?2 AND deleted_at IS NULL",
+    ownerId,
+    venueId,
+  );
+  if (!venue) {
+    return notFound();
+  }
+  let offset = 0;
+  if (cursor) {
+    try {
+      offset = Number(atob(cursor));
+      if (!Number.isSafeInteger(offset) || offset < 0) {
+        conflict("一覧の続きが不正です");
+      }
+    } catch {
+      conflict("一覧の続きが不正です");
+    }
+  }
+  const rows = await all<{
+    id: string;
+    version: number;
+    markdown: string;
+    createdAt: number;
+    updatedAt: number;
+  }>(
+    `SELECT id,version,markdown,created_at AS createdAt,updated_at AS updatedAt FROM notes
+     WHERE owner_id=?1 AND venue_id=?2 AND deleted_at IS NULL
+     ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET ?3`,
+    ownerId,
+    venueId,
+    offset,
+  );
+  return {
+    venue,
+    notes: {
+      items: rows.slice(0, 50).map((row) => ({
+        id: row.id,
+        version: row.version,
+        target: { kind: "venue", targetId: venueId },
+        targetLabel: venue.name,
+        excerpt: row.markdown.slice(0, 80),
+        observedAt: null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })),
+      nextCursor: rows.length > 50 ? btoa(String(offset + 50)) : null,
+    },
+  };
 }
 
 /** 店舗を登録する。自動ではセッションを開始しない。 */
