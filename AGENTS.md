@@ -32,6 +32,7 @@ tRPC・TanStack・Tiptap・`@mantine/form`・独自デザインシステムは�
 作業の最後に `pnpm check && pnpm typecheck && pnpm test && pnpm build` を通す。
 
 デプロイ先は `void.lock.json` のアカウント。初回だけ対話端末で `pnpm exec void connect --platform cloudflare` を実行してログインする。デプロイは依頼されたときだけ行う。
+本番は https://sapphire3.hiro15254.com （Cloudflare のカスタムドメイン。`workers.dev` の URL は無効）。ドメインの追加・削除は `pnpm exec void domain add|delete <hostname>`。
 
 lint は厳しい。型アサーション（`as`、`as unknown as`）・`any`・値が `unknown` の `Record`・`import()` 型は拒否される。
 外から来た値は zod か型ガード（`value is T`）で絞り込む。自分のファイルだけ確かめるなら `pnpm exec vp lint <path>` と `pnpm exec vp fmt <path>`。
