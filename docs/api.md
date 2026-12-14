@@ -46,6 +46,8 @@
 | `/?join` | `sessionId, sessionVersion, encounterId, player, clue?` | 指定した未終了セッションに現在時刻で入卓。再入卓は新しい同卓ID |
 | `/?leave` | `sessionId, encounterId, expectedVersion` | 指定した進行中の区間だけを現在時刻で退卓 |
 | `/?finish` | `sessionId, expectedVersion, endedAt?` | 通常は現在時刻、終了忘れなら確認した時刻で終了。個別退卓済みの人の時刻は変えない |
+| `/?createVenue` | `id, name` | セッション開始時にその場で店舗を登録。`/venues?create` と同じ処理 |
+| `/?setTag` | `playerId, tagId, attached` | 卓の画面から人物タグを付け外しする。`/players/[playerId]?setTag` と同じ処理 |
 | `/sessions/[sessionId]?addEncounter` | `sessionVersion, encounterId, player, joinedAt, leftAt, clue?` | 開始済み・終了済みを問わず、指定したセッションに1区間を追加。現在の卓は切り替えない |
 | `/sessions/[sessionId]?correct` | `expectedVersion, venueId, startedAt, endedAt` | 店舗と期間を訂正。`endedAt: null` で終了の取り消しも可能 |
 | `/sessions/[sessionId]?correctEncounter` | `encounterId, expectedVersion, sessionVersion, playerId, joinedAt, leftAt, clue, destination?` | 同じ区間の人物・時刻・手掛かりを訂正。移動先は `destination: { sessionId, version }` |
@@ -109,7 +111,7 @@
 
 | POST | 入力 | 成功時の変化 |
 | --- | --- | --- |
-| `/trash?delete` | `kind, id, expectedVersion` | 進行中でも削除可。未終了の対象は削除時刻で計時を止める |
+| `/trash?delete` | `kind, id, expectedVersion` | 進行中でも削除可。未終了の対象は削除時刻で計時を止める。各画面から呼ぶので `reload: false` とし、呼び出し側が再取得・移動する |
 | `/trash?restore` | `kind, id, expectedVersion, correction?` | 削除を取り消す。セッションと区間は必要なら同時に訂正する |
 
 `kind` は `venue, session, player, encounter, note, tag`。`correction` は `{ start, end, resume? }`（セッションの開始・終了、または区間の入卓・退卓。`resume` は区間を進行中の卓へ同卓中として戻す明示の指定）で、復元と一括で確定する。指定しない場合は記録済みの終了・退卓を維持する。進行中に戻る場合は明示的な確認が必要。削除中の親セッションは先に復元する。重複や版の競合なら削除状態を維持する。本文の過去版を書き戻す操作ではない。
@@ -123,7 +125,8 @@
 - メモ作成・保存だけは `definePageAction` の `reload: false` とReactの `action()` を使い、`reply.result` を受け取る。`expectedUserId` は端末の下書きの本人と認証結果の照合専用で、所有者の指定ではない。
 - IndexedDBのキーは `[本人ID, メモID]`。新規も入力開始時にメモIDを決める。対象・執筆日時・観測日時・本文・読み込み時の版・編集グループと入力世代を残す。入力世代は送信後の追記を区別するために使う。同じ編集を続ける間だけ `editGroup` を再利用する。
 - 入力が途切れたらメモ単位で直列に送る。初版が確定してから次の保存を行う。成功応答で消すのは送信した世代まで。追記があればその原稿を維持し、返った版で続きを保存する。端末への書き込みに失敗した場合も入力は消さない。
-- 通信断後は本人と最新版を照合する。保存先が確定した新規メモが未作成なら同じIDで作成する。すでに存在し、対象・観測日時・本文が原稿と一致すれば確定済みとして扱う。読み込み時と版が同じなら保存を再開できる。
+- 通信断後は同じ内容を読み込み時の版で再送し、サーバーが本人と最新版を照合する。保存先が確定した新規メモが未作成なら同じIDで作成する。すでに存在し、対象・観測日時・本文が原稿と一致すれば、版が進んでいても確定済みとして現在の版を返す。読み込み時と版が同じなら保存を再開できる。
+- Void のActionは、別の画面のものを呼ぶとその画面へ移動する。卓の画面で使う店舗登録・タグ付けは `/` にも同じActionを置く。
 - `409`・異なる変更・削除では「要確認」とし、原稿を残して自動送信を止める。最新版を取得しただけでは原稿の版を更新しない。本人不一致では非表示・送信停止とし、元の本人が再ログインして確認した後に再開する。
 
 ## 認証・エラー

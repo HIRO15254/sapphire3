@@ -72,6 +72,7 @@ tests/            テスト。pages/ と routes/ には置かない（ルート�
   - フォームは React のフォームアクション（`useActionState` + `action()`）か Void の `useForm`。送信ボタンは `SubmitButton`。
   - フォーム以外（削除・退卓など）は `ActionButton`、または `startTransition` + `action()`。
   - `action()` は 4xx を例外にせず `{ ok: false, error }` を返す。`actionErrorMessage(result.error)` で画面に出す。競合（409）で入力を消さない。
+  - 通信断・401・5xx では `action()` も `router.refresh()` も例外を投げ、Transition の中だと画面全体が消える。`attempt(() => action(...))`（`src/lib/attempt.ts`）で包んで失敗として受ける。応答が不明なときに再取得して照合する処理（入退卓・タグ）だけは自前の try/catch を使う。
   - Transition の中（フォームアクション、`useActionState`、`ActionButton`）で `router.visit()` / `router.refresh()` を await するときは必ず `{ resolveOn: "data" }` を付ける。
   - リンクは `<Link href={routeUrl("/players/[playerId]", { params: { playerId } })}>`（`void/routes`）。Mantine には `component={Link}` で渡す。
   - リンク先は型で検査される（`RouteUrl`）。クエリは `routeUrl("/players", { query: { cursor } })`。文字列の連結で作らない。
