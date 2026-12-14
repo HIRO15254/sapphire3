@@ -18,7 +18,7 @@ type Connection = {
 };
 type Options = Partial<Connection> & {
   storage: DraftStorage;
-  send: (draft: Draft, reconcile: boolean) => Promise<SaveReply>;
+  send: (draft: Draft) => Promise<SaveReply>;
 };
 
 const controllers = new Map<string, Map<string, Autosave>>();
@@ -88,7 +88,6 @@ export class Autosave {
   private dirty = false;
   private discarded = false;
   private warning: string | null = null;
-  private needsReconcile = false;
   private serverTarget: NoteTarget;
   private initialization: Promise<void> | undefined;
   private restored = false;
@@ -173,7 +172,6 @@ export class Autosave {
       return;
     }
     if (local?.ownerId === this.draft.ownerId) {
-      this.needsReconcile = true;
       this.draft = {
         ...local,
         editGroup: this.draft.editGroup,
@@ -296,7 +294,7 @@ export class Autosave {
     this.publish();
     let reply: SaveReply;
     try {
-      reply = await this.options.send(sent, this.needsReconcile);
+      reply = await this.options.send(sent);
     } catch (error) {
       reply = {
         ok: false,
@@ -312,7 +310,6 @@ export class Autosave {
     }
     if (reply.ok) {
       this.resetRetry();
-      this.needsReconcile = false;
       this.draft = { ...this.draft, baseVersion: reply.saved.version };
       if (this.draft.generation === sent.generation) {
         this.dirty = false;
@@ -334,7 +331,6 @@ export class Autosave {
         connection.saved?.(reply.saved);
       }
     } else {
-      this.needsReconcile = true;
       const review = (reply.status >= 400 && reply.status < 500) || this.draft.status === "review";
       if (review) {
         this.resetRetry();
@@ -350,11 +346,6 @@ export class Autosave {
       this.scheduleRetry();
     }
     this.releaseIfIdle();
-  }
-
-  async reconnect() {
-    this.needsReconcile = true;
-    await this.flush();
   }
 
   async discard() {

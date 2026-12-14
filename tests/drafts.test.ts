@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Autosave, discardAutosave, getAutosave } from "../src/components/notes/autosave";
 import type { SaveReply } from "../src/components/notes/autosave";
-import { reconcileDraft } from "../src/components/notes/reconcile";
 import { drafts } from "../src/lib/drafts";
 import type { Draft, DraftStorage } from "../src/lib/drafts";
 
@@ -310,21 +309,41 @@ describe("端末の下書きと自動保存", () => {
     expect(autosave.draft.status).toBe("saved");
   });
 
-  it("通信失敗では原稿が残り、再送できる", async () => {
+  it("オフラインの追記はonlineイベントで同じ基準版を再送し、成功すると保存済みになる", async () => {
     let online = false;
-    const t = setup(async () => {
-      if (!online) {
-        throw new Error("通信断");
-      }
-      return success(1);
-    });
-    t.autosave.edit({ markdown: "消さない原文" });
-    await t.autosave.flush();
-    expect(t.stored()?.markdown).toBe("消さない原文");
-    expect(t.autosave.draft.status).toBe("local");
-    online = true;
-    await t.autosave.flush();
-    expect(t.stored()).toBeUndefined();
+    const versions: Array<number | null> = [];
+    const t = setup(
+      async (draft) => {
+        versions.push(draft.baseVersion);
+        if (!online) {
+          throw new Error("通信断");
+        }
+        return success(4);
+      },
+      { ...initial(), baseVersion: 3, status: "saved" },
+    );
+    const connectivity = new EventTarget();
+    let resumed: Promise<void> | undefined;
+    const resume = () => {
+      resumed = t.autosave.flush();
+    };
+    connectivity.addEventListener("online", resume);
+    try {
+      t.autosave.edit({ markdown: "オフラインで追記した原文" });
+      await t.autosave.flush();
+      expect(t.stored()?.markdown).toBe("オフラインで追記した原文");
+      expect(t.autosave.draft.status).toBe("local");
+      online = true;
+      connectivity.dispatchEvent(new Event("online"));
+      await resumed;
+      expect(versions).toEqual([3, 3]);
+      expect(t.autosave.draft.baseVersion).toBe(4);
+      expect(t.autosave.draft.status).toBe("saved");
+      expect(t.stored()).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      connectivity.removeEventListener("online", resume);
+    }
   });
 
   it("409と404では入力後も自動再送せず要確認にする", async () => {
@@ -409,48 +428,6 @@ describe("端末の下書きと自動保存", () => {
     expect(t.autosave.draft.markdown).toBe("端末の原文");
     expect(t.autosave.draft.status).toBe("review");
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it("成功応答を失っても一致する最新版を保存済みとして照合できる", () => {
-    const draft = { ...initial(), markdown: "保存された原文", baseVersion: 1 };
-    expect(
-      reconcileDraft(draft, {
-        props: {
-          ownerId: "本人",
-          note: {
-            id: "メモ",
-            version: 2,
-            markdown: draft.markdown,
-            observedAt: draft.observedAt,
-            target: draft.target,
-            updatedAt: 300,
-          },
-        },
-      }),
-    ).toEqual({ ok: true, saved: { id: "メモ", version: 2, updatedAt: 300 } });
-  });
-
-  it("再接続時に本人や本文が異なれば送信を許可しない", () => {
-    const draft = { ...initial(), markdown: "端末の原文", baseVersion: 1 };
-    const note = {
-      id: "メモ",
-      version: 2,
-      markdown: "別端末の変更",
-      observedAt: 100,
-      target: draft.target,
-      updatedAt: 300,
-    };
-    expect(reconcileDraft(draft, { props: { ownerId: "別人", note } })).toMatchObject({
-      ok: false,
-      status: 401,
-    });
-    expect(reconcileDraft(draft, { props: { ownerId: "本人", note } })).toMatchObject({
-      ok: false,
-      status: 409,
-    });
-    expect(
-      reconcileDraft(draft, { props: { ownerId: "本人", note: { ...note, version: 1 } } }),
-    ).toBeNull();
   });
 
   it("端末への書き込みに失敗しても画面の原稿を消さない", async () => {

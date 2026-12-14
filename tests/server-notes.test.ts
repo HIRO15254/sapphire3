@@ -58,6 +58,8 @@ describe("メモの保存と原稿保護", () => {
     await expect(saveNote(owner, "n1", { ...save, markdown: "古い原稿" })).rejects.toMatchObject({
       status: 409,
     });
+    // 応答を失った保存の再送（同じ内容・古い版）は、二重に保存せず確定済みとして返す。
+    expect(await saveNote(owner, "n1", save)).toMatchObject({ id: "n1", version: 2 });
     expect((await getNote(owner, "n1", "UTC")).note.markdown).toBe("追記");
     expect(
       (

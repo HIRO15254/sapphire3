@@ -10,7 +10,6 @@ import { fromLocalInput, toLocalInput } from "../../shared/time";
 import { NoteEditor } from "../editor/NoteEditor";
 import { getAutosave } from "./autosave";
 import type { Autosave } from "./autosave";
-import { reconcileDraft } from "./reconcile";
 import type { NoteSaved } from "../../shared/schemas";
 import type { EncounterChoice, HighlightRule, NoteTarget } from "../../shared/types";
 
@@ -73,15 +72,7 @@ export function NoteComposer(props: NoteComposerProps) {
       },
       {
         storage: drafts,
-        send: async (draft, reconcile) => {
-          if (reconcile && draft.baseVersion !== null) {
-            const href = routeUrl("/notes/[noteId]", { params: { noteId: draft.noteId } });
-            router.flush(href);
-            const checked = reconcileDraft(draft, await router.prefetch(href));
-            if (checked) {
-              return checked;
-            }
-          }
+        send: async (draft) => {
           const common = {
             expectedUserId: draft.ownerId,
             target: draft.target,
@@ -145,7 +136,7 @@ export function NoteComposer(props: NoteComposerProps) {
     const detach = connect(instance);
     void restore(instance);
     const online = () => {
-      void instance.reconnect();
+      void instance.flush();
     };
     window.addEventListener("online", online);
     return () => {
@@ -277,7 +268,7 @@ export function NoteComposer(props: NoteComposerProps) {
           )}
         </Stack>
       )}
-      {view.baseVersion !== null && (
+      {view.baseVersion !== null && (router.path === "/" || router.path === "/notes/new") && (
         <Anchor
           component={Link}
           href={routeUrl("/notes/[noteId]", { params: { noteId: props.noteId } })}

@@ -387,7 +387,19 @@ export async function saveNote(
   checkOwner(ownerId, input.expectedUserId);
   const { note } = await getNote(ownerId, noteId, "UTC");
   if (note.version !== input.expectedVersion) {
-    return conflict("他の画面で更新されています");
+    // 応答を受け取れなかった保存の再送。サーバーの内容が原稿と同じなら確定済みとして扱う。
+    if (
+      note.markdown === input.markdown &&
+      note.observedAt === input.observedAt &&
+      note.target.kind === input.target.kind &&
+      note.target.targetId === input.target.targetId &&
+      (note.target.encounterId ?? null) === (input.target.encounterId ?? null)
+    ) {
+      return { id: note.id, version: note.version, updatedAt: note.updatedAt };
+    }
+    return conflict(
+      "このメモは他の画面で更新されています。原稿は端末に残っています。最新版を確認してください",
+    );
   }
   if (
     note.target.kind !== input.target.kind ||
