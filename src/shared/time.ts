@@ -80,6 +80,9 @@ export function toLocalInput(ms: number, timezone: string): string {
 /** `toLocalInput` の逆。空や不正な値は null。夏時間で存在しない時刻は直後の時刻になる。 */
 export function fromLocalInput(value: string, timezone: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
+  if (!match) {
+    return null;
+  }
   const wall = Date.UTC(
     Number(match[1]),
     Number(match[2]) - 1,
