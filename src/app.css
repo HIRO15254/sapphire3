@@ -1,0 +1,14 @@
+/* アプリ共通の最小限のスタイル。部品ごとの見た目は Mantine の props で指定する。 */
+
+.bottom-nav {
+  display: flex;
+  align-items: stretch;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.bottom-nav-item {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

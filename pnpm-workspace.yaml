@@ -1,0 +1,17 @@
+allowBuilds:
+  better-sqlite3: false
+  esbuild: true
+  sharp: true
+  workerd: true
+overrides:
+  vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
+peerDependencyRules:
+  allowedVersions:
+    vite: "*"
+# 公開から24時間たっていないパッケージは入れない（pnpm 11 以降の既定と同じ値を明示）。
+# Mantine 10 は alpha を意図して完全一致で固定しているので、この確認から外す。
+# alpha を上げた直後は、ほかのパッケージと同じく24時間待たずに入れられる。
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - "@mantine/core"
+  - "@mantine/hooks"

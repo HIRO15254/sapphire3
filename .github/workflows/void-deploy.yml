@@ -1,0 +1,48 @@
+# `void init --github` が生成したワークフローに、次の2点を足したもの。
+# - リポジトリ変数 CLOUDFLARE_DEPLOY が "true" のときだけ動く
+#   （テンプレートから作った直後は Cloudflare の設定がないため）
+# - デプロイ前に check・型チェック・テストを通す
+name: Deploy to Cloudflare
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: void-cloudflare-deploy-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ vars.CLOUDFLARE_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v5
+        with:
+          # package.json の devEngines.packageManager と揃える
+          version: 12.26.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - name: Deploy
+        env:
+          # Add this scoped token at Settings → Secrets and variables → Actions.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Required only for PostgreSQL/MySQL provisioning and migrations.
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Account subdomain for workers.dev readiness when a version has no preview URL.
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          # Required only when Cloudflare Access protects Worker readiness.
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        # D1 の作成、マイグレーションの適用、BETTER_AUTH_SECRET の初回作成もここで行われる
+        run: pnpm exec void deploy --platform cloudflare
