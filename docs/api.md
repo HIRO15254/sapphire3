@@ -1,0 +1,133 @@
+# 同卓者メモPoC — Web API設計案
+
+[完成条件](README.md)を[DB設計](database.md)で扱う。起動時は `/` だけで現在の卓・各人の累計時間・人物タグ・まとめを確認できる。URLはデータ取得と更新の担当を表し、画面配置は固定しない。
+
+## 共通規約
+
+- Void Pagesの `loader` は画面のpropsを返す。`[playerId]` などはパス変数。更新は `.server.ts` の `actions` に定義する。例：`POST /?join`。別のREST APIは作らない。
+- Loader・Actionは認証、`defineHandler.withValidator` による入力検証、応答を担当する。本人のデータへのアクセス、時間計算、訂正の規則は共通のサーバー処理に置く。将来のMCPにも画面遷移を持ち込まない。
+- 本人は認証結果で決める。参照先も本人に限定する。IDは文字列で新規作成時に端末で一度だけ生成する。名前で同一性を判定しない。日時はUTCミリ秒、時間量はミリ秒。`?` 付きの入力は省略可、`null` は明示的な未設定。
+- 訂正・削除・復元には対象行の `expectedVersion` を渡す。初版は1、更新時に1進める。古い版からの変更は `409`。再取得しても入力は残し、古い値を新しい版で自動送信しない。本人・ID・作成時刻・版などの管理情報は訂正対象外。
+- 一覧の `cursor` は前回の `nextCursor`。末尾は `null`。日時が同じならIDで順序を確定する。通常の更新は成功後にLoaderで最新表示に戻す。メモの自動保存は後述のとおり別扱い。
+
+## Loader一覧
+
+認証済み画面には本人IDとタイムゾーンを共通で渡す。編集対象のレコードにはIDと `version` を含める。メモの一覧項目には対象・抜粋・観測日時・作成日時・更新日時を含める。
+
+| GET | 入力・用途 | 主な戻り値 |
+| --- | --- | --- |
+| `/` | 起動 | `current`、未開始なら店舗候補、進行中なら人物タグ候補と人物用ハイライト |
+| `/venues` | 店舗選択・管理 | 店舗名の一覧 |
+| `/venues/[venueId]` | `cursor?` | 店舗、店舗メモ一覧 |
+| `/sessions` | `cursor?` | 開始の新しい順にセッション、店舗、開始・終了 |
+| `/sessions/[sessionId]` | 履歴の追加・訂正 | セッション、店舗、区間ごとの人物・入卓・個別退卓・実効退卓・同卓時間・手掛かり・紐づく観測、セッションメモ一覧 |
+| `/players` | `cursor?`。入卓相手の選択にも使う | 名前、直近の店舗・同卓日時・手掛かり、人物タグ |
+| `/players/[playerId]` | `tab?`＝`observations` または `encounters`、`cursor?` | 人物、タグと候補、まとめ、総同卓時間・セッション数、選択したタブの一覧 |
+| `/notes` | `cursor?` | 更新順のメモ一覧。関連先が削除されても本文は開ける。端末にしかない原稿はブラウザ側で別に提示する |
+| `/notes/new` | `kind, targetId, encounterId?` | 保存先、対象別ハイライト。GETでは空メモを作らない |
+| `/notes/[noteId]` | 編集 | 対象、原文、観測・作成・更新日時、現在の版、対象別ハイライト |
+| `/notes/[noteId]/history` | `cursor?, version?` | 過去の版番号・保存日時、指定版の原文。閲覧のみ |
+| `/settings` | `scope?`＝`player`・`venue`・`session` | タイムゾーン、人物タグ定義、対象別ハイライトと版 |
+| `/trash` | `cursor?` | 削除済みの種別・ID・版・識別用の表示・削除日時。セッションと区間には復元前に確認・訂正する値も含める |
+
+### 現在の卓
+
+- 未開始は `current: null`。進行中なら `current: { session, players }`。最後の1人が退卓しても `players: []` のままセッションは続く。
+- `session` は `id, version, venueId, venueName, startedAt`。各行は `playerId, playerVersion, name, encounterId, encounterVersion, clue, joinedAt, summary, tagIds, totalMs, sessionCount, asOf`。仮登録は `name: null`。`summary` は `{ id, version, markdown }` または `null`。
+- `totalMs` には `asOf` までの進行分を含む。画面ではそこからの経過分だけを加算し、再取得時に置き換える。同卓歴のない人物の集計は `null` とし、0ミリ秒とは区別する。
+
+## Action一覧
+
+### 現在の卓と事後訂正
+
+| POST | 入力 | 成功時の変化 |
+| --- | --- | --- |
+| `/?start` | `sessionId, venueId` | サーバー時刻で開始。進行中の別セッションは終了しない |
+| `/?join` | `sessionId, sessionVersion, encounterId, player, clue?` | 指定した未終了セッションに現在時刻で入卓。再入卓は新しい同卓ID |
+| `/?leave` | `sessionId, encounterId, expectedVersion` | 指定した進行中の区間だけを現在時刻で退卓 |
+| `/?finish` | `sessionId, expectedVersion, endedAt?` | 通常は現在時刻、終了忘れなら確認した時刻で終了。個別退卓済みの人の時刻は変えない |
+| `/sessions/[sessionId]?addEncounter` | `sessionVersion, encounterId, player, joinedAt, leftAt, clue?` | 開始済み・終了済みを問わず、指定したセッションに1区間を追加。現在の卓は切り替えない |
+| `/sessions/[sessionId]?correct` | `expectedVersion, venueId, startedAt, endedAt` | 店舗と期間を訂正。`endedAt: null` で終了の取り消しも可能 |
+| `/sessions/[sessionId]?correctEncounter` | `encounterId, expectedVersion, sessionVersion, playerId, joinedAt, leftAt, clue, destination?` | 同じ区間の人物・時刻・手掛かりを訂正。移動先は `destination: { sessionId, version }` |
+
+`player` は `{ kind: "existing", id }` または `{ kind: "new", id, name }`。新規人物と入卓は一括で確定し、人物だけを残さない。`sessionVersion` は操作対象のセッション行の版、区間の `expectedVersion` は同卓行の版。表示中の卓を推測してIDを差し替えない。
+
+例：終了済みのセッション `s1` に、同日の日本時間19:10〜19:40の仮登録者を追加する。`POST /sessions/s1?addEncounter`：
+
+```json
+{
+  "sessionVersion": 2,
+  "encounterId": "e1",
+  "player": { "kind": "new", "id": "p1", "name": null },
+  "joinedAt": 1691489400000,
+  "leftAt": 1691491200000,
+  "clue": "奥の卓、3番席"
+}
+```
+
+- `leftAt` は個別退卓。`null` はセッション終了に従い、未終了なら同卓中。訂正フォームには実効退卓時刻を書き戻さない。未来・逆順・セッション外・同じ人の時間の重複を拒否する。終了と次の開始が同時刻ならよい。
+- 人物の変更時は、その区間から移る観測を確認してから送信する。観測の人物IDと版も同じ操作で変更する。人物のまとめや無関係なメモは移さない。移動では元と先のセッションを検証する。
+- 二重開始・別IDでの二重入卓・他のセッションが進行中の再開は `409`。古い画面からの訂正によって、確定した退卓を取り消さない。
+
+### 店舗・人物・タグ
+
+| POST | 入力 | 成功時の変化 |
+| --- | --- | --- |
+| `/venues?create` | `id, name` | 店舗登録。自動ではセッションを開始しない |
+| `/venues/[venueId]?rename` | `expectedVersion, name` | 店名を訂正 |
+| `/players?create` | `id, name` | セッションなしでも登録可。`name: null` で仮登録 |
+| `/players/[playerId]?rename` | `expectedVersion, name` | 名前を変更。別の同名人物とは統合しない |
+| `/settings?createTag` | `id, name, category, color` | 人物タグを作成 |
+| `/settings?updateTag` | `tagId, expectedVersion, name, category, color` | 付与先を保ったまま定義を変更 |
+| `/players/[playerId]?setTag` | `tagId, attached` | 反転ではなく、付与済みかどうかを指定した真偽値にする |
+
+### メモと設定
+
+| POST | 入力 | 成功時の変化 |
+| --- | --- | --- |
+| `/notes/new?create` | `id, expectedUserId, target, createdAt, observedAt, markdown, editGroup` | 初版の `{ id, version, updatedAt }`。下書きを書き始めた時刻を保持 |
+| `/notes/[noteId]?save` | `expectedUserId, expectedVersion, target, observedAt, markdown, editGroup` | 本文・対象・観測日時を保存し `{ version, updatedAt }` を返す |
+| `/settings?setTimezone` | `timezone` | 表示のタイムゾーンを変更。記録済みの日時は変えない |
+| `/settings?saveHighlights` | `scope, expectedVersion, highlights` | 対象別のルールを順番ごと保存。初回の版指定は `null` |
+
+`target` は `{ kind, targetId, encounterId? }`。`kind` は `summary`・`observation`・`venue`・`session`。前2つは人物IDを指定する。`encounterId` と非NULLの `observedAt` は観測だけで使い、同卓記録は同じ人物のものに限る。`observedAt: null` は未設定。まとめの重複は `409`。例：`POST /notes/n1?save`：
+
+```json
+{
+  "expectedUserId": "u1",
+  "expectedVersion": 3,
+  "target": { "kind": "observation", "targetId": "p1", "encounterId": "e1" },
+  "observedAt": null,
+  "markdown": "## Preflop\nOpen 2: BTN A2o",
+  "editGroup": "g2"
+}
+```
+
+`highlights` は `id, pattern, mode, caseSensitive, enabled, color, background, bold, italic, underline` を持つ順序付き配列。`mode` は `literal` または `regex`。設定時にプレビューし、不正なパターンを保存しない。メモ本文の版には影響しない。
+
+### 論理削除と取り消し
+
+| POST | 入力 | 成功時の変化 |
+| --- | --- | --- |
+| `/trash?delete` | `kind, id, expectedVersion` | 進行中でも削除可。未終了の対象は削除時刻で計時を止める |
+| `/trash?restore` | `kind, id, expectedVersion, correction?` | 削除を取り消す。セッションと区間は必要なら同時に訂正する |
+
+`kind` は `venue, session, player, encounter, note, tag`。`correction` はセッションまたは区間の訂正と同じ編集項目で、復元と一括で確定する。指定しない場合は記録済みの終了・退卓を維持する。進行中に戻る場合は明示的な確認が必要。削除中の親セッションは先に復元する。重複や版の競合なら削除状態を維持する。本文の過去版を書き戻す操作ではない。
+
+セッションを再開する場合は復元時も含め、削除中の人物・区間が従っていた旧終了時刻を個別退卓として残す。復元だけで同卓を再開しない。過去の訂正で元の区間がセッション外になり退卓時刻を決められない場合は、区間の復元時に時刻の指定を求める。
+
+## 楽観的更新と原稿保護
+
+- 接続中の入退卓・人物登録・改名・タグ付けは、Loaderの結果に送信中の変更だけを重ねる。拒否時は仮表示を戻す。応答が不明なら再取得し、同じIDで照合する。同じ人物の同じタグは結果が分かるまで再操作させない。メモ以外の操作を端末に蓄積・自動再送しない。
+- 入卓確定までは仮登録者への追加の更新を送らない。観測の原稿には確認用のセッションIDも残す。応答が不明なら元のセッション詳細で同卓IDと人物IDを照合する。仮登録が失敗したら `/notes` の下書きに「保存先を再選択」と表示し、人物を選び直す際に失敗した `encounterId` を外す。本人が確定するまで送信しない。
+- メモ作成・保存だけは `definePageAction` の `reload: false` とReactの `action()` を使い、`reply.result` を受け取る。`expectedUserId` は端末の下書きの本人と認証結果の照合専用で、所有者の指定ではない。
+- IndexedDBのキーは `[本人ID, メモID]`。新規も入力開始時にメモIDを決める。対象・執筆日時・観測日時・本文・読み込み時の版・編集グループと入力世代を残す。入力世代は送信後の追記を区別するために使う。同じ編集を続ける間だけ `editGroup` を再利用する。
+- 入力が途切れたらメモ単位で直列に送る。初版が確定してから次の保存を行う。成功応答で消すのは送信した世代まで。追記があればその原稿を維持し、返った版で続きを保存する。端末への書き込みに失敗した場合も入力は消さない。
+- 通信断後は本人と最新版を照合する。保存先が確定した新規メモが未作成なら同じIDで作成する。すでに存在し、対象・観測日時・本文が原稿と一致すれば確定済みとして扱う。読み込み時と版が同じなら保存を再開できる。
+- `409`・異なる変更・削除では「要確認」とし、原稿を残して自動送信を止める。最新版を取得しただけでは原稿の版を更新しない。本人不一致では非表示・送信停止とし、元の本人が再ログインして確認した後に再開する。
+
+## 認証・エラー
+
+`/login` と設定画面からBetter Authの `/api/auth/*` を使い、メールアドレス・パスワードとパスキーを扱う。ログアウトで卓は終了しない。未認証のLoaderは `/login` へ、Actionは `401`。本人以外のIDは存在しない場合と同じ `404`。入力誤りはフィールドエラー、状態の競合は `409`。非公開ページは `Cache-Control: private, no-store`。
+
+[Void PagesのLoader](https://void.cloud/guide/pages-routing/loaders)・[Action](https://void.cloud/guide/pages-routing/actions-and-forms)・[認証](https://void.cloud/guide/auth)・[Better Authのパスキー](https://www.better-auth.com/docs/plugins/passkey)・[Reactの楽観的更新](https://react.dev/reference/react/useOptimistic)・[技術選定](development.md#技術選定)
