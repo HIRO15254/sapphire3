@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "source": {},
+  "resolved": {
+    "account_id": "66e1835275dae08f3ba17c9c12371b8f",
+    "compatibility_date": "2026-03-24",
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "sapphire3-db",
+        "database_id": "d7f278ec-b083-4edf-8bc9-5765685bc44b",
+        "migrations_dir": "./db/migrations"
+      }
+    ],
+    "name": "sapphire3"
+  },
+  "text": "{\n  \"account_id\": \"66e1835275dae08f3ba17c9c12371b8f\",\n  \"compatibility_date\": \"2026-03-24\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"sapphire3-db\",\n      \"database_id\": \"d7f278ec-b083-4edf-8bc9-5765685bc44b\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"name\": \"sapphire3\"\n}\n"
+}
