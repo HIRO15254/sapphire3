@@ -6,10 +6,13 @@ import { saveNoteSchema } from "../../../src/shared/schemas";
 
 export type Props = InferProps<typeof loader>;
 
-// 未実装（担当エージェントが置き換える）
-export const loader = defineHandler((c) => {
-  ownerForLoader(c);
-  return {};
+// `?player=<人物ID>` を付けると、その人物の同卓記録を付け替え候補として返す。
+export const loader = defineHandler(async (c) => {
+  const ownerId = ownerForLoader(c);
+  return {
+    ownerId,
+    ...(await getNote(ownerId, paramOf(c, "noteId"), timezoneOf(c), c.req.query("player") ?? null)),
+  };
 });
 
 export const head = defineHead(() => ({ title: "メモ" }));
