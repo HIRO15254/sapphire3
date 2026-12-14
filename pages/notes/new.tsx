@@ -2,6 +2,7 @@ import { Alert, Button, Stack, Text, Title } from "@mantine/core";
 import { useShared } from "@void/react";
 import { useEffect, useState } from "react";
 import { NoteComposer } from "../../src/components/notes/NoteComposer";
+import { repairAutosaveTarget } from "../../src/components/notes/autosave";
 import { drafts } from "../../src/lib/drafts";
 import { newId } from "../../src/shared/ids";
 import type { Props } from "./new.server";
@@ -39,15 +40,12 @@ export default function NewNotePage(props: Props) {
                     setError("この本人の下書きが見つかりません。");
                     return;
                   }
-                  await drafts.put({
-                    ...draft,
-                    target: { ...props.target, encounterId: null },
-                    targetLabel: props.targetLabel,
-                    status: "local",
-                    targetState: "ready",
-                    message: undefined,
-                    generation: draft.generation + 1,
-                  });
+                  await repairAutosaveTarget(
+                    draft,
+                    { ...props.target, encounterId: null },
+                    props.targetLabel,
+                    drafts,
+                  );
                   setRepair(false);
                 } catch {
                   setError("下書きの保存先を変更できませんでした。原文はそのまま残っています。");

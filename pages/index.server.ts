@@ -1,6 +1,7 @@
 import type { InferProps } from "void";
 import { defineHandler, defineHead } from "void";
 import { ownerForAction, ownerForLoader } from "../src/server/owner";
+import { setTag } from "../src/server/players";
 import {
   finishSession,
   getHome,
@@ -8,7 +9,15 @@ import {
   leaveTable,
   startSession,
 } from "../src/server/sessions";
-import { finishSchema, joinSchema, leaveSchema, startSchema } from "../src/shared/schemas";
+import { createVenue } from "../src/server/venues";
+import {
+  createVenueSchema,
+  finishSchema,
+  joinSchema,
+  leaveSchema,
+  setTableTagSchema,
+  startSchema,
+} from "../src/shared/schemas";
 
 export type Props = InferProps<typeof loader>;
 
@@ -20,7 +29,14 @@ export const loader = defineHandler(async (c) => {
 
 export const head = defineHead(() => ({ title: "ホーム" }));
 
+// 別の画面の action を呼ぶとその画面へ移動するので、ホームで使う操作はここに置く。
 export const actions = {
+  createVenue: defineHandler.withValidator({ body: createVenueSchema })(async (c, { body }) => {
+    await createVenue(ownerForAction(c), body);
+  }),
+  setTag: defineHandler.withValidator({ body: setTableTagSchema })(async (c, { body }) => {
+    await setTag(ownerForAction(c), body.playerId, body);
+  }),
   start: defineHandler.withValidator({ body: startSchema })(async (c, { body }) => {
     await startSession(ownerForAction(c), body);
   }),

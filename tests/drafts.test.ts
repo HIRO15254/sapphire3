@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { Autosave } from "../src/components/notes/autosave";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { Autosave, discardAutosave, getAutosave } from "../src/components/notes/autosave";
 import type { SaveReply } from "../src/components/notes/autosave";
 import { reconcileDraft } from "../src/components/notes/reconcile";
 import { drafts } from "../src/lib/drafts";
@@ -59,12 +59,180 @@ function setup(send: (draft: Draft) => Promise<SaveReply>, draft = initial()) {
   });
   return { autosave, storage, events, stored: () => stored };
 }
+function deferred<T>() {
+  let complete: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((resolve) => {
+    complete = resolve;
+  });
+  return {
+    promise,
+    resolve(value: T) {
+      complete?.(value);
+    },
+  };
+}
+
 const success = (version: number): SaveReply => ({
   ok: true,
   saved: { id: "メモ", version, updatedAt: 200 },
 });
 
 describe("端末の下書きと自動保存", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it("再マウントしても同じ処理を使い、古い応答は新しい追記を削除しない", async () => {
+    const t = setup(async () => success(1));
+    const draft = { ...initial(), noteId: "再マウント" };
+    const first = deferred<SaveReply>();
+    const second = deferred<SaveReply>();
+    const firstStarted = deferred<void>();
+    const secondStarted = deferred<void>();
+    const sent: Array<Draft> = [];
+    let active = 0;
+    let maximumActive = 0;
+    const send = async (value: Draft) => {
+      sent.push(value);
+      active++;
+      maximumActive = Math.max(maximumActive, active);
+      if (sent.length === 1) {
+        firstStarted.resolve();
+      } else {
+        secondStarted.resolve();
+      }
+      const reply = await (sent.length === 1 ? first.promise : second.promise);
+      active--;
+      return reply;
+    };
+    const oldView = vi.fn();
+    const original = getAutosave(draft, { storage: t.storage, send });
+    const detach = original.attach({ changed: oldView }, "ready", "編集1");
+    await original.initialize(null);
+    original.edit({ markdown: "最初の原文" });
+    const pending = original.flush();
+    await firstStarted.promise;
+    detach();
+    const callsAtDetach = oldView.mock.calls.length;
+    const reused = getAutosave(draft, { storage: t.storage, send });
+    const detachNext = reused.attach({ changed() {} }, "ready", "編集2");
+    await reused.initialize({
+      version: 1,
+      markdown: "古い画面の本文",
+      observedAt: 100,
+      createdAt: 100,
+    });
+    reused.edit({ markdown: "移動先で追記した原文" });
+    await reused.flush();
+    first.resolve(success(1));
+    await secondStarted.promise;
+    expect(reused).toBe(original);
+    expect(maximumActive).toBe(1);
+    expect(sent[1]?.baseVersion).toBe(1);
+    expect(t.stored()?.markdown).toBe("移動先で追記した原文");
+    expect(t.events).not.toContain("削除");
+    expect(oldView).toHaveBeenCalledTimes(callsAtDetach);
+    second.resolve(success(2));
+    await pending;
+    expect(t.stored()).toBeUndefined();
+    expect(reused.draft.baseVersion).toBe(2);
+    detachNext();
+    await Promise.resolve();
+    const fresh = getAutosave(draft, { storage: t.storage, send });
+    expect(fresh).not.toBe(original);
+    await discardAutosave(draft.ownerId, draft.noteId, t.storage);
+  });
+
+  it("画面との接続を外すとdebounce前の未送信原稿も送信する", async () => {
+    const t = setup(async () => success(1));
+    const draft = { ...initial(), noteId: "閉じる直前" };
+    const completed = deferred<void>();
+    const send = vi.fn(async (value: Draft) => {
+      expect(value.markdown).toBe("閉じる直前の原文");
+      completed.resolve();
+      return success(1);
+    });
+    const instance = getAutosave(draft, { storage: t.storage, send });
+    const changed = vi.fn();
+    const detach = instance.attach({ changed }, "pending", "編集");
+    await instance.initialize(null);
+    instance.edit({ markdown: "閉じる直前の原文" });
+    await instance.flush();
+    expect(send).not.toHaveBeenCalled();
+    detach();
+    const count = changed.mock.calls.length;
+    await completed.promise;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledTimes(count);
+    expect(t.stored()).toBeUndefined();
+  });
+
+  it("通信失敗後は入力なしでも10秒、20秒後に直列に再送する", async () => {
+    const send = vi.fn(async (): Promise<SaveReply> =>
+      send.mock.calls.length < 3
+        ? { ok: false, status: 503, message: "一時的な通信障害" }
+        : success(1),
+    );
+    const t = setup(send);
+    t.autosave.edit({ markdown: "再送する原文" });
+    await t.autosave.flush();
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(t.stored()?.markdown).toBe("再送する原文");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(t.stored()).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("再送待ちは最大60秒で、予約は常に1件だけにする", async () => {
+    const send = vi.fn(async (): Promise<SaveReply> => ({
+      ok: false,
+      status: 500,
+      message: "通信障害",
+    }));
+    const t = setup(send);
+    t.autosave.edit({ markdown: "保護する原文" });
+    await t.autosave.flush();
+    for (const delay of [10_000, 20_000, 40_000, 60_000, 60_000]) {
+      expect(vi.getTimerCount()).toBe(1);
+      const count = send.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(send).toHaveBeenCalledTimes(count);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(count + 1);
+    }
+    expect(t.stored()?.markdown).toBe("保護する原文");
+  });
+
+  it("新しい入力で再送待ちを解除し、再度失敗した待ち時間を10秒に戻す", async () => {
+    const send = vi.fn(async (): Promise<SaveReply> => ({
+      ok: false,
+      status: 0,
+      message: "通信断",
+    }));
+    const t = setup(send);
+    t.autosave.edit({ markdown: "原文" });
+    await t.autosave.flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    t.autosave.edit({ markdown: "原文と追記" });
+    expect(vi.getTimerCount()).toBe(0);
+    await t.autosave.flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(t.stored()?.markdown).toBe("原文と追記");
+  });
+
   it("入力を端末に保存してから送信し、成功した原稿だけを削除する", async () => {
     const t = setup(async () => success(1));
     t.autosave.edit({ markdown: "原文" });
@@ -174,7 +342,28 @@ describe("端末の下書きと自動保存", () => {
       expect(t.stored()?.markdown).toBe("原文と追記");
       expect(t.autosave.draft.status).toBe("review");
       expect(send).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
     }
+  });
+
+  it("過去のpending下書きも一覧から開けば送信し、保存先がなければ原稿を残す", async () => {
+    const send = vi.fn(async (): Promise<SaveReply> => ({
+      ok: false,
+      status: 404,
+      message: "人物が見つかりません",
+    }));
+    const t = setup(send);
+    await t.storage.put({ ...initial(), targetState: "pending", markdown: "未確定だった観測" });
+    await t.autosave.restore(null);
+    await t.autosave.flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(t.stored()?.targetState).toBe("ready");
+    expect(t.stored()?.markdown).toBe("未確定だった観測");
+    expect(t.autosave.draft.status).toBe("review");
+    expect(t.autosave.draft.message).toBe("人物が見つかりません");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("保存先が未確定の間は端末にだけ残し、確定したら送る", async () => {
@@ -184,6 +373,7 @@ describe("端末の下書きと自動保存", () => {
     await t.autosave.flush();
     expect(send).not.toHaveBeenCalled();
     expect(t.stored()?.markdown).toBe("仮登録中の観測");
+    expect(t.stored()?.targetState).toBe("ready");
     t.autosave.setTargetState("ready");
     await t.autosave.flush();
     expect(send).toHaveBeenCalledTimes(1);

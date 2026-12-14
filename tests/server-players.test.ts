@@ -17,6 +17,31 @@ const options = { tab: "observations", cursor: null, timezone: "UTC" } satisfies
 >[2];
 describe("人物とタグ", () => {
   const t = useTestDb();
+  it("150人を入卓候補として取得し、タグもパラメーター上限内で返す", async () => {
+    const owner = await t.newOwner();
+    await t.query(
+      `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<150)
+      INSERT INTO players(owner_id,id,name) SELECT ?,printf('p%03d',i),NULL FROM seq`,
+      owner,
+    );
+    await createTag(owner, { id: "tag", name: "候補", category: null, color: "blue" });
+    await t.query(
+      "INSERT INTO taggings(owner_id,player_id,tag_id) SELECT owner_id,id,'tag' FROM players WHERE owner_id=?",
+      owner,
+    );
+    const page = await listPlayers(owner, { limit: 200 });
+    expect(page.items).toHaveLength(150);
+    expect(
+      page.items.every((player) => player.tagIds.length === 1 && player.tagIds[0] === "tag"),
+    ).toBe(true);
+    expect(page.nextCursor).toBeNull();
+    const first = await listPlayers(owner, { limit: 100 });
+    const second = await listPlayers(owner, { cursor: first.nextCursor, limit: 100 });
+    expect(second.items.map((player) => player.id)).toEqual(
+      page.items.slice(100).map((player) => player.id),
+    );
+    expect(second.nextCursor).toBeNull();
+  });
   it("直近の同卓順にページングし、同卓歴なしは後ろで集計がnullになる", async () => {
     const owner = await t.newOwner();
     await createVenue(owner, { id: "v", name: "店" });
@@ -62,6 +87,45 @@ describe("人物とタグ", () => {
       durationMs: 5000,
     });
   });
+  it("人物詳細の観測・同卓もキー順でページングし、同卓の観測を取得する", async () => {
+    const owner = await t.newOwner();
+    await createPlayer(owner, { id: "p", name: "相手" });
+    await createVenue(owner, { id: "v", name: "店" });
+    await t.query(
+      "INSERT INTO play_sessions(owner_id,id,venue_id,started_at,ended_at) VALUES(?,'s','v',0,1000)",
+      owner,
+    );
+    await t.query(
+      `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<51)
+      INSERT INTO encounters(owner_id,id,player_id,session_id,joined_at,left_at)
+      SELECT ?,printf('e%03d',i),'p','s',i*2,i*2+1 FROM seq`,
+      owner,
+    );
+    await t.query(
+      `INSERT INTO notes(owner_id,id,player_id,encounter_id,markdown,edit_group,created_at,updated_at)
+      SELECT owner_id,id||'n',player_id,id,'観測','g',1000,1000 FROM encounters WHERE owner_id=?`,
+      owner,
+    );
+    const first = await getPlayerDetail(owner, "p", { ...options, tab: "encounters" });
+    expect(first.encounters).toHaveLength(50);
+    expect(first.encounters[0]).toMatchObject({ id: "e051", notes: [{ id: "e051n" }] });
+    const next = await getPlayerDetail(owner, "p", {
+      ...options,
+      tab: "encounters",
+      cursor: first.nextCursor,
+    });
+    expect(next.encounters.map((row) => row.id)).toEqual(["e001"]);
+    expect(next.nextCursor).toBeNull();
+    const observations = await getPlayerDetail(owner, "p", options);
+    expect(observations.observations).toHaveLength(50);
+    const remaining = await getPlayerDetail(owner, "p", {
+      ...options,
+      cursor: observations.nextCursor,
+    });
+    expect(remaining.observations.map((row) => row.id)).toEqual(["e001n"]);
+    expect(remaining.nextCursor).toBeNull();
+  });
+
   it("タグの作成・更新で関係を保持し、付与と解除は同じ指定を繰り返せる", async () => {
     const owner = await t.newOwner();
     await createPlayer(owner, { id: "p", name: null });

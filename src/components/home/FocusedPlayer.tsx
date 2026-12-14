@@ -5,7 +5,6 @@ import { playerLabel } from "../../lib/labels";
 import { formatDuration } from "../../shared/time";
 import type { HighlightRule, TablePlayer, Tag } from "../../shared/types";
 import { NoteEditor } from "../editor/NoteEditor";
-import { TagBadge } from "../TagBadge";
 
 export function FocusedPlayer({
   player,
@@ -60,13 +59,7 @@ export function FocusedPlayer({
           </Anchor>
         )}
       </Group>
-      <Group gap={4}>
-        {tags
-          .filter((tag) => player.tagIds.includes(tag.id))
-          .map((tag) => (
-            <TagBadge key={tag.id} tag={tag} />
-          ))}
-      </Group>
+      {/* 付与済みは塗り、未付与は枠線。タップで付け外しする。 */}
       <ScrollArea.Autosize mah={72}>
         <Group gap={4}>
           {tags.map((tag) => (

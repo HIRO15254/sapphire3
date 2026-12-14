@@ -1,5 +1,5 @@
 import type { InferProps } from "void";
-import { defineHandler, defineHead } from "void";
+import { defineHandler, defineHead, definePageAction } from "void";
 import { ownerForAction, ownerForLoader, timezoneOf } from "../src/server/owner";
 import { deleteRecord, listTrash, restoreRecord } from "../src/server/trash";
 import { deleteSchema, restoreSchema } from "../src/shared/schemas";
@@ -13,11 +13,15 @@ export const loader = defineHandler(async (c) => {
 
 export const head = defineHead(() => ({ title: "ごみ箱" }));
 
-// 削除は各画面から `/trash?delete` を呼ぶ。成功すると呼び出し元の画面の loader が再実行される。
 export const actions = {
-  delete: defineHandler.withValidator({ body: deleteSchema })(async (c, { body }) => {
-    await deleteRecord(ownerForAction(c), body);
-  }),
+  // 削除は各画面から呼ぶ。通常の action は成功するとこの画面（/trash）へ移動してしまうので、
+  // 再読込なしにして、呼び出し側（DeleteButton）がいまの画面を更新する。
+  delete: definePageAction(
+    defineHandler.withValidator({ body: deleteSchema })(async (c, { body }) => {
+      await deleteRecord(ownerForAction(c), body);
+    }),
+    { reload: false },
+  ),
   restore: defineHandler.withValidator({ body: restoreSchema })(async (c, { body }) => {
     await restoreRecord(ownerForAction(c), body);
   }),

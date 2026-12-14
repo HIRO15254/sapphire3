@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { routeUrl } from "void/routes";
 import { SubmitButton } from "../SubmitButton";
 import { actionErrorMessage } from "../../lib/action-error";
+import { attempt } from "../../lib/attempt";
 import { playerLabel } from "../../lib/labels";
 import { newId } from "../../shared/ids";
 import type { PlayerRef } from "../../shared/schemas";
@@ -44,10 +45,12 @@ export function SessionCorrection({
     ) {
       return null;
     }
-    const result = await action("/sessions/[sessionId]?correct", {
-      params: { sessionId: original.id },
-      data: { expectedVersion: original.version, venueId, startedAt, endedAt },
-    });
+    const result = await attempt(() =>
+      action("/sessions/[sessionId]?correct", {
+        params: { sessionId: original.id },
+        data: { expectedVersion: original.version, venueId, startedAt, endedAt },
+      }),
+    );
     if (!result.ok) {
       return actionErrorMessage(result.error);
     }
@@ -131,32 +134,35 @@ export function EncounterForm({
       return "正しい日時を入力してください。";
     }
     const params = { sessionId: original.session.id };
-    if (original.encounter) {
+    const target = original.encounter;
+    if (target) {
       if (!playerId) {
         return "人物を選んでください。";
       }
       if (
-        playerId !== original.encounter.playerId &&
+        playerId !== target.playerId &&
         !window.confirm("表示中の、この区間に紐づく観測も選択した人物へ移します。訂正しますか？")
       ) {
         return null;
       }
       const destination = original.otherSessions.find((session) => session.id === destinationId);
-      const result = await action("/sessions/[sessionId]?correctEncounter", {
-        params,
-        data: {
-          encounterId: original.encounter.id,
-          expectedVersion: original.encounter.version,
-          sessionVersion: original.session.version,
-          playerId,
-          joinedAt,
-          leftAt,
-          clue,
-          destination: destination
-            ? { sessionId: destination.id, version: destination.version }
-            : undefined,
-        },
-      });
+      const result = await attempt(() =>
+        action("/sessions/[sessionId]?correctEncounter", {
+          params,
+          data: {
+            encounterId: target.id,
+            expectedVersion: target.version,
+            sessionVersion: original.session.version,
+            playerId,
+            joinedAt,
+            leftAt,
+            clue,
+            destination: destination
+              ? { sessionId: destination.id, version: destination.version }
+              : undefined,
+          },
+        }),
+      );
       if (!result.ok) {
         return actionErrorMessage(result.error);
       }
@@ -171,17 +177,19 @@ export function EncounterForm({
         mode === "existing" && playerId
           ? { kind: "existing", id: playerId }
           : { kind: "new", id: ids.playerId, name: mode === "named" ? name.trim() : null };
-      const result = await action("/sessions/[sessionId]?addEncounter", {
-        params,
-        data: {
-          sessionVersion: original.session.version,
-          encounterId: ids.encounterId,
-          player,
-          joinedAt,
-          leftAt,
-          clue,
-        },
-      });
+      const result = await attempt(() =>
+        action("/sessions/[sessionId]?addEncounter", {
+          params,
+          data: {
+            sessionVersion: original.session.version,
+            encounterId: ids.encounterId,
+            player,
+            joinedAt,
+            leftAt,
+            clue,
+          },
+        }),
+      );
       if (!result.ok) {
         return actionErrorMessage(result.error);
       }

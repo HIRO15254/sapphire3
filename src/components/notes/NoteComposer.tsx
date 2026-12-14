@@ -8,7 +8,8 @@ import type { Draft } from "../../lib/drafts";
 import { newId } from "../../shared/ids";
 import { fromLocalInput, toLocalInput } from "../../shared/time";
 import { NoteEditor } from "../editor/NoteEditor";
-import { Autosave } from "./autosave";
+import { getAutosave } from "./autosave";
+import type { Autosave } from "./autosave";
 import { reconcileDraft } from "./reconcile";
 import type { NoteSaved } from "../../shared/schemas";
 import type { EncounterChoice, HighlightRule, NoteTarget } from "../../shared/types";
@@ -46,10 +47,11 @@ export function NoteComposer(props: NoteComposerProps) {
   const [view, setView] = useState<Draft | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const controller = useRef<Autosave | null>(null);
+  const previousTarget = useRef(props.target);
   const saved = useEffectEvent((result: NoteSaved) => props.onSaved?.(result));
   const initialize = useEffectEvent(() => {
     const now = Date.now();
-    return new Autosave(
+    return getAutosave(
       {
         ownerId: props.ownerId,
         noteId: props.noteId,
@@ -71,11 +73,6 @@ export function NoteComposer(props: NoteComposerProps) {
       },
       {
         storage: drafts,
-        changed: (draft, message) => {
-          setView(draft);
-          setWarning(message);
-        },
-        saved,
         send: async (draft, reconcile) => {
           if (reconcile && draft.baseVersion !== null) {
             const href = routeUrl("/notes/[noteId]", { params: { noteId: draft.noteId } });
@@ -121,25 +118,38 @@ export function NoteComposer(props: NoteComposerProps) {
     );
   });
   const restore = useEffectEvent(async (instance: Autosave) => {
-    await instance.restore(props.note);
-    instance.setTargetState(props.targetState ?? "ready");
+    await instance.initialize(props.note);
     if (navigator.onLine) {
       void instance.flush();
     }
   });
+  const connect = useEffectEvent((instance: Autosave) =>
+    instance.attach(
+      {
+        changed: (draft, message) => {
+          setView(draft);
+          setWarning(message);
+        },
+        saved,
+      },
+      props.targetState ?? "ready",
+      newId(),
+    ),
+  );
   useEffect(() => {
     if (user?.id !== props.ownerId) {
       return;
     }
     const instance = initialize();
     controller.current = instance;
+    const detach = connect(instance);
     void restore(instance);
     const online = () => {
       void instance.reconnect();
     };
     window.addEventListener("online", online);
     return () => {
-      instance.stop();
+      detach();
       window.removeEventListener("online", online);
       controller.current = null;
     };
@@ -153,8 +163,16 @@ export function NoteComposer(props: NoteComposerProps) {
   }, [props.targetState]);
 
   useEffect(() => {
+    const before = previousTarget.current;
+    previousTarget.current = props.target;
     const instance = controller.current;
-    if (instance && instance.draft.target.targetId !== props.target.targetId) {
+    // 再マウント時の古いLoader値では、保持中の保存先を巻き戻さない。
+    if (
+      instance &&
+      (before.kind !== props.target.kind ||
+        before.targetId !== props.target.targetId ||
+        before.encounterId !== props.target.encounterId)
+    ) {
       instance.edit({ target: props.target, targetLabel: props.targetLabel });
     }
   }, [props.target, props.targetLabel]);

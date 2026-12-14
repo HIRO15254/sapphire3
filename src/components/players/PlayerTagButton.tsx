@@ -2,6 +2,7 @@ import { Alert, Button, Stack } from "@mantine/core";
 import { action, useRouter } from "@void/react";
 import { useOptimistic, useState, useTransition } from "react";
 import { actionErrorMessage } from "../../lib/action-error";
+import { attempt } from "../../lib/attempt";
 import type { Tag } from "../../shared/types";
 import { TagBadge } from "../TagBadge";
 
@@ -43,7 +44,7 @@ export function PlayerTagButton({
               setError(
                 "結果を確認できませんでした。最新の付与状態を確認してから再操作してください。",
               );
-              await router.refresh({ resolveOn: "data" });
+              await attempt(() => router.refresh({ resolveOn: "data" }));
             }
           })
         }

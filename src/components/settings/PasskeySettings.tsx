@@ -4,23 +4,31 @@ import { auth as authClient } from "../../lib/auth-client";
 import { ActionButton } from "../ActionButton";
 
 export function PasskeySettings() {
-  const [list, setList] = useState<{
-    passkeys: Array<{ id: string; name?: string | null }> | null;
-    pending: boolean;
-    failed: boolean;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // void の認証クライアントは React hook ではなく atom を返す。購読はマウント後だけ行う。
-  useEffect(
-    () =>
-      authClient.useListPasskeys.subscribe((value) => {
-        setList({ passkeys: value.data, pending: value.isPending, failed: !!value.error });
-      }),
-    [],
+  // null は読み込み中。一覧はブラウザからだけ取得できるので、マウント後に読む。
+  const [passkeys, setPasskeys] = useState<Array<{ id: string; name?: string | null }> | null>(
+    null,
   );
-  const passkeys = list?.passkeys;
-  const isPending = !list || list.pending;
-  const listError = list?.failed;
+  const [listError, setListError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    const result = await authClient.passkey.listUserPasskeys();
+    setListError(!!result.error);
+    setPasskeys(result.data ?? []);
+  }
+  useEffect(() => {
+    let active = true;
+    void authClient.passkey.listUserPasskeys().then((result) => {
+      if (active) {
+        setListError(!!result.error);
+        setPasskeys(result.data ?? []);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const isPending = passkeys === null;
 
   return (
     <Stack gap="sm">
@@ -46,6 +54,7 @@ export function PasskeySettings() {
               setError(
                 result.error ? "パスキーを削除できませんでした。もう一度お試しください。" : null,
               );
+              await load();
             }}
           >
             削除
@@ -61,6 +70,7 @@ export function PasskeySettings() {
               ? "パスキーを追加できませんでした。端末の案内を確認してもう一度お試しください。"
               : null,
           );
+          await load();
         }}
       >
         パスキーを追加

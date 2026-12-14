@@ -4,18 +4,27 @@ import { useActionState } from "react";
 import { routeUrl } from "void/routes";
 import { SubmitButton } from "../../src/components/SubmitButton";
 import { actionErrorMessage } from "../../src/lib/action-error";
+import { attempt } from "../../src/lib/attempt";
 import { formString } from "../../src/lib/form-data";
 import { newId } from "../../src/shared/ids";
 import type { Props } from "./index.server";
 
 export default function VenuesPage({ venues }: Props) {
   // サーバーで確定してから一覧に反映する（成功すると loader が再実行される）。
-  const [error, submit] = useActionState(async (_prev: string | null, formData: FormData) => {
-    const result = await action("/venues?create", {
-      data: { id: newId(), name: formString(formData, "name") },
-    });
-    return result.ok ? null : actionErrorMessage(result.error);
-  }, null);
+  const [state, submit] = useActionState(
+    async (_previous: { error: string | null; name: string }, formData: FormData) => {
+      const name = formString(formData, "name");
+      const result = await attempt(() =>
+        action("/venues?create", {
+          data: { id: newId(), name },
+        }),
+      );
+      return result.ok
+        ? { error: null, name: "" }
+        : { error: actionErrorMessage(result.error), name };
+    },
+    { error: null, name: "" },
+  );
 
   return (
     <Stack gap="md">
@@ -23,13 +32,20 @@ export default function VenuesPage({ venues }: Props) {
 
       <form action={submit}>
         <Stack gap="xs">
-          {error && (
+          {state.error && (
             <Alert color="red" variant="light">
-              {error}
+              {state.error}
             </Alert>
           )}
           <Group align="flex-end" wrap="nowrap">
-            <TextInput name="name" label="店舗を登録" placeholder="店名" required flex={1} />
+            <TextInput
+              name="name"
+              label="店舗を登録"
+              placeholder="店名"
+              defaultValue={state.name}
+              required
+              flex={1}
+            />
             <SubmitButton>登録</SubmitButton>
           </Group>
         </Stack>

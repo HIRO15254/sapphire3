@@ -53,7 +53,8 @@ tests/            テスト。pages/ と routes/ には置かない（ルート�
 
 - Loader・Action は認証、`defineHandler.withValidator({ body: xxxSchema })` による入力検証、応答だけを担当し、`src/server/` の関数を呼ぶ。
   本人は `ownerForLoader(c)`（未認証は `/login` へ）か `ownerForAction(c)`（未認証は 401）で決める。入力値から本人を決めない。
-- Action は何も返さなければ loader が再実行される。メモの作成・保存だけ `definePageAction(handler, { reload: false })` で結果を返す。
+- Action は何も返さなければ、その action を持つ画面の loader が再実行される。**別の画面の action を呼ぶとその画面へ移動する**ので、画面で使う操作はその画面の `.server.ts` に置く。
+  移動させたくない操作（メモの作成・保存、各画面から呼ぶ `/trash?delete`）だけ `definePageAction(handler, { reload: false })` にし、必要なら呼び出し側で `router.refresh()` する。
   `actions` はオブジェクトリテラルで書く（Void が静的に解析する）。パス変数は `c.req.param("playerId")`、クエリは `c.req.query("cursor")`。
 - DB は `src/server/d1.ts` の `all` / `first` / `run` / `batch` + `stmt` を使い、[docs/database.md](docs/database.md) のSQLを番号付きパラメーター（`?1` は常に本人ID）のまま書く。
   Drizzle のクエリビルダーは使わない（batch が生SQLのパラメーターを扱えないため。Drizzle はスキーマとマイグレーション用）。

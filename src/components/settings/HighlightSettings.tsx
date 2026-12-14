@@ -19,6 +19,7 @@ import { newId } from "../../shared/ids";
 import { HIGHLIGHT_RULES_MAX, saveHighlightsSchema } from "../../shared/schemas";
 import type { HighlightRule, HighlightSettings as Settings } from "../../shared/types";
 import { actionErrorMessage } from "../../lib/action-error";
+import { attempt } from "../../lib/attempt";
 import { NoteEditor } from "../editor/NoteEditor";
 import { SubmitButton } from "../SubmitButton";
 
@@ -50,7 +51,7 @@ export function HighlightSettings({ settings }: { settings: Settings }) {
     if (!parsed.success) {
       return parsed.error.issues.map((issue) => issue.message).join("、");
     }
-    const result = await action("/settings?saveHighlights", { data: parsed.data });
+    const result = await attempt(() => action("/settings?saveHighlights", { data: parsed.data }));
     return result.ok ? null : actionErrorMessage(result.error);
   }, null);
 

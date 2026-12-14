@@ -46,12 +46,14 @@ const noteSelect = `SELECT n.*, p.name AS player_name, coalesce(v.name, sv.name)
   LEFT JOIN play_sessions s ON s.owner_id=n.owner_id AND s.id=n.session_id
   LEFT JOIN venues sv ON sv.owner_id=s.owner_id AND sv.id=s.venue_id`;
 
-function offsetOf(cursor: string | null): number {
+function cursorKey(cursor: string | null): { time: number; id: string } | null {
   if (!cursor) {
-    return 0;
+    return null;
   }
   try {
-    return z.coerce.number().int().nonnegative().parse(atob(cursor));
+    return z
+      .object({ time: z.number(), id: z.string() })
+      .parse(JSON.parse(decodeURIComponent(atob(cursor))));
   } catch {
     return conflict("一覧の続きが不正です");
   }
@@ -117,18 +119,25 @@ export async function listNotes(
   cursor: string | null,
   timezone: string,
 ): Promise<Page<NoteListItem>> {
-  const offset = offsetOf(cursor);
+  const key = cursorKey(cursor);
   const rows = await all<NoteRow>(
-    `${noteSelect} WHERE n.owner_id=?1 AND n.deleted_at IS NULL ORDER BY n.updated_at DESC, n.id DESC LIMIT 51 OFFSET ?2`,
+    `${noteSelect} WHERE n.owner_id=?1 AND n.deleted_at IS NULL
+     AND (?2 IS NULL OR n.updated_at<?2 OR (n.updated_at=?2 AND n.id<?3))
+     ORDER BY n.updated_at DESC, n.id DESC LIMIT 51`,
     ownerId,
-    offset,
+    key?.time ?? null,
+    key?.id ?? null,
   );
+  const last = rows[49];
   return {
     items: rows.slice(0, 50).map((row) => {
       const { markdown: _markdown, ...item } = detail(row, timezone);
       return item;
     }),
-    nextCursor: rows.length > 50 ? btoa(String(offset + 50)) : null,
+    nextCursor:
+      rows.length > 50 && last
+        ? btoa(encodeURIComponent(JSON.stringify({ time: last.updated_at, id: last.id })))
+        : null,
   };
 }
 
@@ -229,13 +238,23 @@ export async function getNoteHistory(
   highlights: HighlightSettings;
 }> {
   const { note, highlights } = await getNote(ownerId, noteId, options.timezone);
-  const offset = offsetOf(options.cursor);
+  let key: { version: number } | null = null;
+  if (options.cursor) {
+    try {
+      key = z
+        .object({ version: z.number().int().positive() })
+        .parse(JSON.parse(decodeURIComponent(atob(options.cursor))));
+    } catch {
+      conflict("一覧の続きが不正です");
+    }
+  }
   const versions = await all<{ version: number; savedAt: number }>(
-    "SELECT version, saved_at AS savedAt FROM note_history WHERE owner_id=?1 AND note_id=?2 ORDER BY version DESC LIMIT 51 OFFSET ?3",
+    "SELECT version, saved_at AS savedAt FROM note_history WHERE owner_id=?1 AND note_id=?2 AND (?3 IS NULL OR version<?3) ORDER BY version DESC LIMIT 51",
     ownerId,
     noteId,
-    offset,
+    key?.version ?? null,
   );
+  const last = versions[49];
   const selected =
     options.version === null
       ? null
@@ -258,7 +277,10 @@ export async function getNoteHistory(
     },
     versions: {
       items: versions.slice(0, 50),
-      nextCursor: versions.length > 50 ? btoa(String(offset + 50)) : null,
+      nextCursor:
+        versions.length > 50 && last
+          ? btoa(encodeURIComponent(JSON.stringify({ version: last.version })))
+          : null,
     },
     selected,
     highlights,

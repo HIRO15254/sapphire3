@@ -115,6 +115,8 @@ const tagFields = {
 export const createTagSchema = z.object({ id, ...tagFields });
 export const updateTagSchema = z.object({ tagId: id, expectedVersion: version, ...tagFields });
 export const setTagSchema = z.object({ tagId: id, attached: z.boolean() });
+/** ホームから同卓中の人物のタグを付け外しする（人物詳細の setTag と同じ処理）。 */
+export const setTableTagSchema = setTagSchema.extend({ playerId: id });
 
 // メモ -----------------------------------------------------------------------
 

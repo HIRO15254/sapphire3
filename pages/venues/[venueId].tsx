@@ -6,6 +6,7 @@ import { DeleteButton } from "../../src/components/DeleteButton";
 import { MoreLink } from "../../src/components/MoreLink";
 import { SubmitButton } from "../../src/components/SubmitButton";
 import { actionErrorMessage } from "../../src/lib/action-error";
+import { attempt } from "../../src/lib/attempt";
 import { formString } from "../../src/lib/form-data";
 import { formatDateTime } from "../../src/shared/time";
 import type { Props } from "./[venueId].server";
@@ -18,17 +19,17 @@ function VenueDetailPage({ venue, notes }: Props) {
   const { timezone } = useShared();
   const router = useRouter();
   const [state, submit] = useActionState(
-    async (previous: { error: string | null; name: string; version: number }, data: FormData) => {
+    async (_previous: { error: string | null; name: string }, data: FormData) => {
       const name = formString(data, "name");
-      const result = await action("/venues/[venueId]?rename", {
-        params: { venueId: venue.id },
-        data: { expectedVersion: previous.version, name },
-      });
-      return result.ok
-        ? { error: null, name, version: previous.version + 1 }
-        : { ...previous, error: actionErrorMessage(result.error), name };
+      const result = await attempt(() =>
+        action("/venues/[venueId]?rename", {
+          params: { venueId: venue.id },
+          data: { expectedVersion: venue.version, name },
+        }),
+      );
+      return result.ok ? { error: null, name } : { error: actionErrorMessage(result.error), name };
     },
-    { error: null, name: venue.name, version: venue.version },
+    { error: null, name: venue.name },
   );
 
   return (

@@ -1,5 +1,5 @@
 // サーバー専用。店舗（名前のみ）。
-import type { z } from "zod";
+import { z } from "zod";
 import type { createVenueSchema, renameVenueSchema } from "../shared/schemas";
 import type { NoteListItem, Page, Venue } from "../shared/types";
 import { all, first, run, violationOf } from "./d1";
@@ -27,13 +27,12 @@ export async function getVenueDetail(
   if (!venue) {
     return notFound();
   }
-  let offset = 0;
+  let key: { time: number; id: string } | null = null;
   if (cursor) {
     try {
-      offset = Number(atob(cursor));
-      if (!Number.isSafeInteger(offset) || offset < 0) {
-        conflict("一覧の続きが不正です");
-      }
+      key = z
+        .object({ time: z.number(), id: z.string() })
+        .parse(JSON.parse(decodeURIComponent(atob(cursor))));
     } catch {
       conflict("一覧の続きが不正です");
     }
@@ -47,11 +46,14 @@ export async function getVenueDetail(
   }>(
     `SELECT id,version,markdown,created_at AS createdAt,updated_at AS updatedAt FROM notes
      WHERE owner_id=?1 AND venue_id=?2 AND deleted_at IS NULL
-     ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET ?3`,
+     AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id<?4))
+     ORDER BY updated_at DESC,id DESC LIMIT 51`,
     ownerId,
     venueId,
-    offset,
+    key?.time ?? null,
+    key?.id ?? null,
   );
+  const last = rows[49];
   return {
     venue,
     notes: {
@@ -65,7 +67,10 @@ export async function getVenueDetail(
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
-      nextCursor: rows.length > 50 ? btoa(String(offset + 50)) : null,
+      nextCursor:
+        rows.length > 50 && last
+          ? btoa(encodeURIComponent(JSON.stringify({ time: last.updatedAt, id: last.id })))
+          : null,
     },
   };
 }

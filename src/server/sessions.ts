@@ -270,10 +270,15 @@ export async function correctSession(
       input.endedAt,
     );
     if (!changes) {
+      // 版の不一致と区別して伝える（判定そのものは上の SQL がサーバー時刻で行う）。
+      if ((input.endedAt ?? input.startedAt) > Date.now()) {
+        conflict("未来の日時は指定できません");
+      }
       await rejectNoChange("play_sessions", ownerId, sessionId);
     }
   });
 }
+
 export async function correctEncounter(
   ownerId: string,
   sessionId: string,

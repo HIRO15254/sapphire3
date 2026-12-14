@@ -3,6 +3,7 @@ import { action, useRouter } from "@void/react";
 import { useActionState } from "react";
 import { SubmitButton } from "../SubmitButton";
 import { actionErrorMessage } from "../../lib/action-error";
+import { attempt } from "../../lib/attempt";
 import { formString } from "../../lib/form-data";
 import { newId } from "../../shared/ids";
 import type { Venue } from "../../shared/types";
@@ -17,20 +18,24 @@ export function SessionStart({
   const router = useRouter();
   const [, start] = useActionState(async (_: null, data: FormData) => {
     onError(null);
-    const result = await action("/?start", {
-      data: { sessionId: newId(), venueId: formString(data, "venueId") },
-    });
+    const result = await attempt(() =>
+      action("/?start", {
+        data: { sessionId: newId(), venueId: formString(data, "venueId") },
+      }),
+    );
     if (!result.ok) {
       onError(actionErrorMessage(result.error));
-      await router.refresh({ resolveOn: "data" });
+      await attempt(() => router.refresh({ resolveOn: "data" }));
     }
     return null;
   }, null);
   const [, create] = useActionState(async (_: null, data: FormData) => {
     onError(null);
-    const result = await action("/venues?create", {
-      data: { id: newId(), name: formString(data, "name") },
-    });
+    const result = await attempt(() =>
+      action("/?createVenue", {
+        data: { id: newId(), name: formString(data, "name") },
+      }),
+    );
     if (!result.ok) {
       onError(actionErrorMessage(result.error));
     }

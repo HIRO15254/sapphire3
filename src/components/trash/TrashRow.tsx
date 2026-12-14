@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { SubmitButton } from "../SubmitButton";
 import { ActionButton } from "../ActionButton";
 import { actionErrorMessage } from "../../lib/action-error";
+import { attempt } from "../../lib/attempt";
 import { fromLocalInput, toLocalInput, formatDateTime } from "../../shared/time";
 import type { TrashItem, TrashKind } from "../../shared/types";
 
@@ -50,20 +51,22 @@ function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) 
     ) {
       return null;
     }
-    const result = await action("/trash?restore", {
-      data: {
-        kind: original.kind,
-        id: original.id,
-        expectedVersion: original.version,
-        correction: changed
-          ? {
-              start: parsedStart,
-              end: resume ? null : parsedEnd,
-              resume,
-            }
-          : undefined,
-      },
-    });
+    const result = await attempt(() =>
+      action("/trash?restore", {
+        data: {
+          kind: original.kind,
+          id: original.id,
+          expectedVersion: original.version,
+          correction: changed
+            ? {
+                start: parsedStart,
+                end: resume ? null : parsedEnd,
+                resume,
+              }
+            : undefined,
+        },
+      }),
+    );
     return result.ok ? null : actionErrorMessage(result.error);
   }, null);
   return (
@@ -142,9 +145,11 @@ export function TrashRow({ item, timezone }: { item: TrashItem; timezone: string
           <ActionButton
             variant="default"
             action={async () => {
-              const result = await action("/trash?restore", {
-                data: { kind: item.kind, id: item.id, expectedVersion: item.version },
-              });
+              const result = await attempt(() =>
+                action("/trash?restore", {
+                  data: { kind: item.kind, id: item.id, expectedVersion: item.version },
+                }),
+              );
               setError(result.ok ? null : actionErrorMessage(result.error));
             }}
           >

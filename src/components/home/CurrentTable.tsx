@@ -2,6 +2,7 @@ import { Alert, Button, Drawer, Group, Modal, Stack, Text } from "@mantine/core"
 import { action, useRouter, useShared } from "@void/react";
 import { startTransition, useEffect, useState } from "react";
 import { actionErrorMessage } from "../../lib/action-error";
+import { attempt } from "../../lib/attempt";
 import { playerLabel } from "../../lib/labels";
 import { newId } from "../../shared/ids";
 import type { PlayerRef } from "../../shared/schemas";
@@ -193,9 +194,8 @@ export function CurrentTable({
     startTransition(async () => {
       let resolved = true;
       try {
-        const result = await action("/players/[playerId]?setTag", {
-          params: { playerId: player.playerId },
-          data: { tagId, attached },
+        const result = await action("/?setTag", {
+          data: { playerId: player.playerId, tagId, attached },
         });
         if (!result.ok) {
           onError(actionErrorMessage(result.error));
@@ -302,9 +302,11 @@ export function CurrentTable({
             color="red"
             action={async () => {
               onError(null);
-              const result = await action("/?finish", {
-                data: { sessionId: session.id, expectedVersion: session.version },
-              });
+              const result = await attempt(() =>
+                action("/?finish", {
+                  data: { sessionId: session.id, expectedVersion: session.version },
+                }),
+              );
               if (!result.ok) {
                 onError(actionErrorMessage(result.error));
               }

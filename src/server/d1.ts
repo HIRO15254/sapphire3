@@ -13,7 +13,9 @@ function isD1Client(value: unknown): value is D1Client {
 
 // void/db の型は $client を公開していないが、実体は Drizzle の D1 クライアント（リクエストごとのセッション）。
 function client(): D1Client {
-  const candidate: unknown = "$client" in db ? db.$client : null;
+  // `db` は get だけを持つ Proxy なので、`in` では判定できない。
+  const source: typeof db & { readonly $client?: unknown } = db;
+  const candidate = source.$client;
   if (!isD1Client(candidate)) {
     throw new Error("void/db から D1 クライアントを取得できません");
   }

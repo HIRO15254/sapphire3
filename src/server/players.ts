@@ -13,12 +13,14 @@ import { all, first, run, violationOf } from "./d1";
 import { conflict, notFound, rejectNoChange } from "./errors";
 import { getHighlights, listTags } from "./settings";
 
-function offsetOf(cursor?: string | null): number {
+function cursorKey(cursor?: string | null): { time: number | null; id: string } | null {
   if (!cursor) {
-    return 0;
+    return null;
   }
   try {
-    return z.coerce.number().int().nonnegative().parse(atob(cursor));
+    return z
+      .object({ time: z.number().nullable(), id: z.string() })
+      .parse(JSON.parse(decodeURIComponent(atob(cursor))));
   } catch {
     return conflict("一覧の続きが不正です");
   }
@@ -37,7 +39,7 @@ export async function listPlayers(
   ownerId: string,
   options: { cursor?: string | null; limit?: number },
 ): Promise<Page<PlayerListItem>> {
-  const offset = offsetOf(options.cursor);
+  const key = cursorKey(options.cursor);
   const limit = options.limit ?? 50;
   const rows = await all<{
     id: string;
@@ -54,21 +56,27 @@ export async function listPlayers(
        ORDER BY x.joined_at DESC,x.id DESC LIMIT 1)
      LEFT JOIN play_sessions s ON s.owner_id=e.owner_id AND s.id=e.session_id
      LEFT JOIN venues v ON v.owner_id=s.owner_id AND v.id=s.venue_id
-     WHERE p.owner_id=?1 AND p.deleted_at IS NULL ORDER BY e.joined_at DESC,p.id DESC LIMIT ?2 OFFSET ?3`,
+     WHERE p.owner_id=?1 AND p.deleted_at IS NULL
+     AND (?3 IS NULL
+       OR (?4 IS NULL AND e.joined_at IS NULL AND p.id<?3)
+       OR (?4 IS NOT NULL AND (e.joined_at<?4 OR e.joined_at IS NULL OR (e.joined_at=?4 AND p.id<?3))))
+     ORDER BY e.joined_at DESC,p.id DESC LIMIT ?2`,
     ownerId,
     limit + 1,
-    offset,
+    key?.id ?? null,
+    key?.time ?? null,
   );
   const items = rows.slice(0, limit);
   const attached = items.length
     ? await all<{ playerId: string; tagId: string }>(
         `SELECT g.player_id AS playerId,g.tag_id AS tagId FROM taggings g
     JOIN tags t ON t.owner_id=g.owner_id AND t.id=g.tag_id WHERE g.owner_id=?1 AND t.deleted_at IS NULL
-    AND g.player_id IN (${items.map((_, index) => `?${index + 2}`).join(",")}) ORDER BY g.tag_id`,
+    AND g.player_id IN (SELECT value FROM json_each(?2)) ORDER BY g.tag_id`,
         ownerId,
-        ...items.map((row) => row.id),
+        JSON.stringify(items.map((row) => row.id)),
       )
     : [];
+  const last = items.at(-1);
   const byPlayer = new Map<string, Array<string>>();
   for (const row of attached) {
     const ids = byPlayer.get(row.playerId);
@@ -89,7 +97,10 @@ export async function listPlayers(
           ? null
           : { venueName: row.venueName ?? "店舗", joinedAt: row.joinedAt, clue: row.clue },
     })),
-    nextCursor: rows.length > limit ? btoa(String(offset + limit)) : null,
+    nextCursor:
+      rows.length > limit && last
+        ? btoa(encodeURIComponent(JSON.stringify({ time: last.joinedAt, id: last.id })))
+        : null,
   };
 }
 
@@ -151,39 +162,54 @@ export async function getPlayerDetail(
     ),
   ]);
   const label = player.name ?? clue?.clue ?? `仮登録 ${playerId.slice(0, 8)}`;
-  const offset = offsetOf(options.cursor);
+  const key = cursorKey(options.cursor);
+  if (key && key.time === null) {
+    conflict("一覧の続きが不正です");
+  }
   const observations: Array<NoteListItem> = [];
   let encounters: Array<EncounterRow> = [];
-  let hasMore: boolean;
+  let nextCursor: string | null = null;
   if (options.tab === "observations") {
     const rows = await all<ObservationRow>(
-      `${observationSelect} WHERE owner_id=?1 AND player_id=?2 AND is_summary=0 AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?3`,
+      `${observationSelect} WHERE owner_id=?1 AND player_id=?2 AND is_summary=0 AND deleted_at IS NULL
+       AND (?3 IS NULL OR created_at<?3 OR (created_at=?3 AND id<?4))
+       ORDER BY created_at DESC,id DESC LIMIT 51`,
       ownerId,
       playerId,
-      offset,
+      key?.time ?? null,
+      key?.id ?? null,
     );
     observations.push(...rows.slice(0, 50).map((row) => observation(row, playerId, label)));
-    hasMore = rows.length > 50;
+    const last = observations.at(-1);
+    if (rows.length > 50 && last) {
+      nextCursor = btoa(encodeURIComponent(JSON.stringify({ time: last.createdAt, id: last.id })));
+    }
   } else {
     const rows = await all<Omit<EncounterRow, "notes">>(
       `SELECT e.id,e.version,e.session_id AS sessionId,v.name AS venueName,e.player_id AS playerId,
       p.name AS playerName,e.joined_at AS joinedAt,e.left_at AS leftAt,coalesce(e.left_at,s.ended_at) AS effectiveLeftAt,
-      coalesce(e.left_at,s.ended_at,?4)-e.joined_at AS durationMs,e.clue
+      coalesce(e.left_at,s.ended_at,?5)-e.joined_at AS durationMs,e.clue
       FROM encounters e JOIN play_sessions s ON s.owner_id=e.owner_id AND s.id=e.session_id
       JOIN venues v ON v.owner_id=s.owner_id AND v.id=s.venue_id JOIN players p ON p.owner_id=e.owner_id AND p.id=e.player_id
-      WHERE e.owner_id=?1 AND e.player_id=?2 AND e.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY e.joined_at DESC,e.id DESC LIMIT 51 OFFSET ?3`,
+      WHERE e.owner_id=?1 AND e.player_id=?2 AND e.deleted_at IS NULL AND s.deleted_at IS NULL
+      AND (?3 IS NULL OR e.joined_at<?3 OR (e.joined_at=?3 AND e.id<?4))
+      ORDER BY e.joined_at DESC,e.id DESC LIMIT 51`,
       ownerId,
       playerId,
-      offset,
+      key?.time ?? null,
+      key?.id ?? null,
       totals?.asOf ?? Date.now(),
     );
-    hasMore = rows.length > 50;
     const page = rows.slice(0, 50);
+    const last = page.at(-1);
+    if (rows.length > 50 && last) {
+      nextCursor = btoa(encodeURIComponent(JSON.stringify({ time: last.joinedAt, id: last.id })));
+    }
     const notes = page.length
       ? await all<ObservationRow>(
-          `${observationSelect} WHERE owner_id=?1 AND deleted_at IS NULL AND encounter_id IN (${page.map((_, index) => `?${index + 2}`).join(",")}) ORDER BY created_at DESC,id DESC`,
+          `${observationSelect} WHERE owner_id=?1 AND deleted_at IS NULL AND encounter_id IN (SELECT value FROM json_each(?2)) ORDER BY created_at DESC,id DESC`,
           ownerId,
-          ...page.map((row) => row.id),
+          JSON.stringify(page.map((row) => row.id)),
         )
       : [];
     const byEncounter = new Map<string, Array<NoteListItem>>();
@@ -212,7 +238,7 @@ export async function getPlayerDetail(
     tab: options.tab,
     observations,
     encounters,
-    nextCursor: hasMore ? btoa(String(offset + 50)) : null,
+    nextCursor,
     highlights,
   };
 }

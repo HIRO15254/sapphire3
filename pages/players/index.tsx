@@ -6,6 +6,7 @@ import { MoreLink } from "../../src/components/MoreLink";
 import { SubmitButton } from "../../src/components/SubmitButton";
 import { TagBadge } from "../../src/components/TagBadge";
 import { actionErrorMessage } from "../../src/lib/action-error";
+import { attempt } from "../../src/lib/attempt";
 import { formString } from "../../src/lib/form-data";
 import { playerLabel } from "../../src/lib/labels";
 import { newId } from "../../src/shared/ids";
@@ -33,7 +34,7 @@ export default function PlayersPage({ players, tags }: Props) {
           ? { error: null, name: "" }
           : { error: actionErrorMessage(result.error), name: rawName };
       } catch {
-        await router.refresh({ resolveOn: "data" });
+        await attempt(() => router.refresh({ resolveOn: "data" }));
         return {
           error: "登録結果を確認できませんでした。一覧を確認してから再操作してください。",
           name: rawName,
@@ -48,14 +49,14 @@ export default function PlayersPage({ players, tags }: Props) {
 
   return (
     <Stack gap="md">
-      <Title order={2}>人物</Title>
+      <Title order={2}>プレイヤー</Title>
       <form action={submit}>
         <Stack gap="xs">
           {state.error && <Alert color="red">{state.error}</Alert>}
           <Group align="flex-end" wrap="nowrap">
             <TextInput
               name="name"
-              label="人物を登録"
+              label="プレイヤーを登録"
               description="名前が空なら仮登録します"
               maxLength={100}
               defaultValue={state.name}
@@ -67,12 +68,12 @@ export default function PlayersPage({ players, tags }: Props) {
       </form>
       <TextInput
         label="名前で絞り込み"
-        description="このページで読み込んだ人物が対象です"
+        description="このページで読み込んだプレイヤーが対象です"
         value={filter}
         onChange={(event) => setFilter(event.currentTarget.value)}
       />
       {visible.length === 0 ? (
-        <Text c="dimmed">該当する人物はいません。</Text>
+        <Text c="dimmed">該当するプレイヤーはいません。</Text>
       ) : (
         <Stack gap="sm">
           {visible.map((player) => (

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { routeUrl } from "void/routes";
 import { MoreLink } from "../../src/components/MoreLink";
 import { NoteComposer } from "../../src/components/notes/NoteComposer";
+import { discardAutosave } from "../../src/components/notes/autosave";
 import { drafts } from "../../src/lib/drafts";
 import type { Draft } from "../../src/lib/drafts";
 import { formatDateTime } from "../../src/shared/time";
@@ -71,7 +72,7 @@ export default function NotesPage({ ownerId, notes }: Props) {
                         return;
                       }
                       try {
-                        await drafts.remove(ownerId, draft.noteId);
+                        await discardAutosave(ownerId, draft.noteId, drafts);
                         setLocal((items) => items.filter((item) => item.noteId !== draft.noteId));
                       } catch {
                         setError("下書きを破棄できませんでした。");
@@ -97,13 +98,13 @@ export default function NotesPage({ ownerId, notes }: Props) {
                     note={null}
                     target={draft.target}
                     targetLabel={draft.targetLabel}
-                    targetState={draft.targetState}
+                    targetState="ready"
                     sessionId={draft.sessionId}
                     timezone={timezone}
                     highlights={[]}
                   />
                 ))}
-              {draft.targetState !== "ready" && draft.target.kind === "observation" && (
+              {draft.status === "review" && draft.target.kind === "observation" && (
                 <form action={routeUrl("/notes/new")} method="get">
                   <Stack gap="xs">
                     <input type="hidden" name="kind" value="observation" />

@@ -120,7 +120,7 @@ describe("メモの保存と原稿保護", () => {
       owner,
       markdown,
     );
-    await t.query("UPDATE venues SET deleted_at=3000 WHERE owner_id=? AND id='v1'", owner);
+    const venuePage = await getVenueDetail(owner, "v1", null);
     const first = await listNotes(owner, null, "UTC");
     expect(first.items).toHaveLength(50);
     expect(first.items[0]).toMatchObject({
@@ -128,11 +128,48 @@ describe("メモの保存と原稿保護", () => {
       targetLabel: "以前の店",
       excerpt: markdown.slice(0, 80),
     });
+    await t.query("UPDATE notes SET deleted_at=3000 WHERE owner_id=? AND id='n051'", owner);
     const second = await listNotes(owner, first.nextCursor, "UTC");
     expect(second.items.map((row) => row.id)).toEqual(["n001"]);
     expect(second.nextCursor).toBeNull();
-    expect((await getNote(owner, "n051", "UTC")).note.targetLabel).toBe("以前の店");
+    const venueNext = await getVenueDetail(owner, "v1", venuePage.notes.nextCursor);
+    expect(venueNext.notes.items.map((row) => row.id)).toEqual(["n001"]);
+    expect(venueNext.notes.nextCursor).toBeNull();
+    await t.query("UPDATE venues SET deleted_at=3000 WHERE owner_id=? AND id='v1'", owner);
+    expect((await getNote(owner, "n050", "UTC")).note.targetLabel).toBe("以前の店");
     await expect(getVenueDetail(owner, "v1", null)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("履歴の新しい版が増えても続きに同じ版を重複表示しない", async () => {
+    const owner = await setup();
+    await createNote(owner, draft(owner));
+    await t.query("UPDATE notes SET version=100 WHERE owner_id=?", owner);
+    await t.query(
+      `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<51)
+      INSERT INTO note_history(owner_id,note_id,version,markdown,saved_at)
+      SELECT ?,'n1',i,printf('本文%d',i),i FROM seq`,
+      owner,
+    );
+    const first = await getNoteHistory(owner, "n1", {
+      cursor: null,
+      version: null,
+      timezone: "UTC",
+    });
+    expect(first.versions.items.map((row) => row.version)).toEqual(
+      Array.from({ length: 50 }, (_, index) => 51 - index),
+    );
+    await t.query(
+      "INSERT INTO note_history(owner_id,note_id,version,markdown,saved_at) VALUES(?,'n1',60,'新しい編集',60)",
+      owner,
+    );
+    const next = await getNoteHistory(owner, "n1", {
+      cursor: first.versions.nextCursor,
+      version: 1,
+      timezone: "UTC",
+    });
+    expect(next.versions.items.map((row) => row.version)).toEqual([1]);
+    expect(next.versions.nextCursor).toBeNull();
+    expect(next.selected?.markdown).toBe("本文1");
   });
 
   it("本人・まとめの一意性を保護し、他人のIDを公開しない", async () => {

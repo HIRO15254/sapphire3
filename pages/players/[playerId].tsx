@@ -8,6 +8,7 @@ import { SubmitButton } from "../../src/components/SubmitButton";
 import { NoteEditor } from "../../src/components/editor/NoteEditor";
 import { PlayerTagButton } from "../../src/components/players/PlayerTagButton";
 import { actionErrorMessage } from "../../src/lib/action-error";
+import { attempt } from "../../src/lib/attempt";
 import { formString } from "../../src/lib/form-data";
 import { playerLabel } from "../../src/lib/labels";
 import { formatDateTime, formatDuration } from "../../src/shared/time";
@@ -36,28 +37,27 @@ function PlayerDetailPage(props: Props) {
   const params = { playerId: player.id };
   const [name, setName] = useOptimistic(player.name);
   const [state, submit] = useActionState(
-    async (previous: { error: string | null; name: string; version: number }, data: FormData) => {
+    async (_previous: { error: string | null; name: string }, data: FormData) => {
       const rawName = formString(data, "name");
       const nextName = rawName.trim() || null;
       setName(nextName);
       try {
         const result = await action("/players/[playerId]?rename", {
           params,
-          data: { expectedVersion: previous.version, name: nextName },
+          data: { expectedVersion: player.version, name: nextName },
         });
         return result.ok
-          ? { error: null, name: rawName, version: previous.version + 1 }
-          : { ...previous, error: actionErrorMessage(result.error), name: rawName };
+          ? { error: null, name: rawName }
+          : { error: actionErrorMessage(result.error), name: rawName };
       } catch {
-        await router.refresh({ resolveOn: "data" });
+        await attempt(() => router.refresh({ resolveOn: "data" }));
         return {
-          ...previous,
           error: "変更結果を確認できませんでした。最新の名前を確認してください。",
           name: rawName,
         };
       }
     },
-    { error: null, name: player.name ?? "", version: player.version },
+    { error: null, name: player.name ?? "" },
   );
 
   return (
@@ -94,7 +94,7 @@ function PlayerDetailPage(props: Props) {
           ? "同卓歴なし"
           : `総同卓時間 ${formatDuration(totalMs)}・${sessionCount ?? 0}セッション`}
       </Text>
-      <Title order={3}>人物タグ</Title>
+      <Title order={3}>プレイヤータグ</Title>
       {tags.length === 0 ? (
         <Button component={Link} href={routeUrl("/settings")} variant="light">
           設定でタグを作る
