@@ -1,11 +1,17 @@
 import type { InferProps } from "void";
-import { defineHandler } from "void";
-import { ownerForLoader } from "../../src/server/owner";
+import { defineHandler, defineHead } from "void";
+import { listNotes } from "../../src/server/notes";
+import { ownerForLoader, timezoneOf } from "../../src/server/owner";
 
 export type Props = InferProps<typeof loader>;
 
-// 未実装（担当エージェントが置き換える）
-export const loader = defineHandler((c) => {
-  ownerForLoader(c);
-  return {};
+// 端末にしかない原稿は、ブラウザ側で別に提示する。
+export const loader = defineHandler(async (c) => {
+  const ownerId = ownerForLoader(c);
+  return {
+    ownerId,
+    notes: await listNotes(ownerId, c.req.query("cursor") ?? null, timezoneOf(c)),
+  };
 });
+
+export const head = defineHead(() => ({ title: "メモ" }));

@@ -1,11 +1,37 @@
 import type { InferProps } from "void";
-import { defineHandler } from "void";
-import { ownerForLoader } from "../../src/server/owner";
+import { defineHandler, defineHead } from "void";
+import { ownerForAction, ownerForLoader, paramOf, timezoneOf } from "../../src/server/owner";
+import {
+  addEncounter,
+  correctEncounter,
+  correctSession,
+  getSessionDetail,
+} from "../../src/server/sessions";
+import {
+  addEncounterSchema,
+  correctEncounterSchema,
+  correctSessionSchema,
+} from "../../src/shared/schemas";
 
 export type Props = InferProps<typeof loader>;
 
-// 未実装（担当エージェントが置き換える）
-export const loader = defineHandler((c) => {
-  ownerForLoader(c);
-  return {};
+export const loader = defineHandler(async (c) => {
+  const ownerId = ownerForLoader(c);
+  return getSessionDetail(ownerId, paramOf(c, "sessionId"), timezoneOf(c));
 });
+
+export const head = defineHead(() => ({ title: "セッション" }));
+
+export const actions = {
+  addEncounter: defineHandler.withValidator({ body: addEncounterSchema })(async (c, { body }) => {
+    await addEncounter(ownerForAction(c), paramOf(c, "sessionId"), body);
+  }),
+  correct: defineHandler.withValidator({ body: correctSessionSchema })(async (c, { body }) => {
+    await correctSession(ownerForAction(c), paramOf(c, "sessionId"), body);
+  }),
+  correctEncounter: defineHandler.withValidator({ body: correctEncounterSchema })(
+    async (c, { body }) => {
+      await correctEncounter(ownerForAction(c), paramOf(c, "sessionId"), body);
+    },
+  ),
+};

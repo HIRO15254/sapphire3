@@ -1,11 +1,27 @@
 import type { InferProps } from "void";
-import { defineHandler } from "void";
-import { ownerForLoader } from "../../src/server/owner";
+import { defineHandler, defineHead } from "void";
+import { ownerForAction, ownerForLoader, paramOf, timezoneOf } from "../../src/server/owner";
+import { getPlayerDetail, renamePlayer, setTag } from "../../src/server/players";
+import { renamePlayerSchema, setTagSchema } from "../../src/shared/schemas";
 
 export type Props = InferProps<typeof loader>;
 
-// 未実装（担当エージェントが置き換える）
-export const loader = defineHandler((c) => {
-  ownerForLoader(c);
-  return {};
+export const loader = defineHandler(async (c) => {
+  const ownerId = ownerForLoader(c);
+  return getPlayerDetail(ownerId, paramOf(c, "playerId"), {
+    tab: c.req.query("tab") === "encounters" ? "encounters" : "observations",
+    cursor: c.req.query("cursor") ?? null,
+    timezone: timezoneOf(c),
+  });
 });
+
+export const head = defineHead(() => ({ title: "プレイヤー" }));
+
+export const actions = {
+  rename: defineHandler.withValidator({ body: renamePlayerSchema })(async (c, { body }) => {
+    await renamePlayer(ownerForAction(c), paramOf(c, "playerId"), body);
+  }),
+  setTag: defineHandler.withValidator({ body: setTagSchema })(async (c, { body }) => {
+    await setTag(ownerForAction(c), paramOf(c, "playerId"), body);
+  }),
+};

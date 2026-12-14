@@ -1,11 +1,13 @@
 import type { InferProps } from "void";
-import { defineHandler } from "void";
+import { defineHandler, defineHead } from "void";
 import { ownerForLoader } from "../../src/server/owner";
+import { listSessions } from "../../src/server/sessions";
 
 export type Props = InferProps<typeof loader>;
 
-// 未実装（担当エージェントが置き換える）
-export const loader = defineHandler((c) => {
-  ownerForLoader(c);
-  return {};
+export const loader = defineHandler(async (c) => {
+  const ownerId = ownerForLoader(c);
+  return { sessions: await listSessions(ownerId, c.req.query("cursor") ?? null) };
 });
+
+export const head = defineHead(() => ({ title: "履歴" }));

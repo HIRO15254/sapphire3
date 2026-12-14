@@ -1,11 +1,20 @@
 import type { InferProps } from "void";
-import { defineHandler } from "void";
-import { ownerForLoader } from "../../src/server/owner";
+import { defineHandler, defineHead } from "void";
+import { ownerForAction, ownerForLoader, paramOf } from "../../src/server/owner";
+import { getVenueDetail, renameVenue } from "../../src/server/venues";
+import { renameVenueSchema } from "../../src/shared/schemas";
 
 export type Props = InferProps<typeof loader>;
 
-// 未実装（担当エージェントが置き換える）
-export const loader = defineHandler((c) => {
-  ownerForLoader(c);
-  return {};
+export const loader = defineHandler(async (c) => {
+  const ownerId = ownerForLoader(c);
+  return getVenueDetail(ownerId, paramOf(c, "venueId"), c.req.query("cursor") ?? null);
 });
+
+export const head = defineHead(() => ({ title: "店舗" }));
+
+export const actions = {
+  rename: defineHandler.withValidator({ body: renameVenueSchema })(async (c, { body }) => {
+    await renameVenue(ownerForAction(c), paramOf(c, "venueId"), body);
+  }),
+};
