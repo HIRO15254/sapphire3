@@ -73,6 +73,9 @@ tests/            テスト。pages/ と routes/ には置かない（ルート�
   - `action()` は 4xx を例外にせず `{ ok: false, error }` を返す。`actionErrorMessage(result.error)` で画面に出す。競合（409）で入力を消さない。
   - Transition の中（フォームアクション、`useActionState`、`ActionButton`）で `router.visit()` / `router.refresh()` を await するときは必ず `{ resolveOn: "data" }` を付ける。
   - リンクは `<Link href={routeUrl("/players/[playerId]", { params: { playerId } })}>`（`void/routes`）。Mantine には `component={Link}` で渡す。
+  - リンク先は型で検査される（`RouteUrl`）。クエリは `routeUrl("/players", { query: { cursor } })`。文字列の連結で作らない。
+- 共通部品：`TagBadge`（人物タグ）、`DeleteButton`（論理削除。`/trash?delete` を呼ぶ）、`MoreLink`（一覧の続き）、`playerLabel()`（`src/lib/labels.ts`。仮登録の表示）、
+  `NoteEditor`（Markdown の表示と編集）、`NoteComposer`（自動保存と下書き保護つきの入力欄）。同じ役割の部品を画面ごとに作らない。
 - IDは `newId()` で端末側が作る。日時の表示と入力は `src/shared/time.ts`（`formatDateTime(ms, timezone)`、`toLocalInput` / `fromLocalInput`）。タイムゾーンは `useShared().timezone`。
 - ハイドレーション前の入力が消えないよう、最初に触られやすいフォームは `name` 属性 + FormData の非制御入力にする。
 - SSR と一致させる：画面幅・配色・localStorage・現在時刻で描画内容を分岐しない。幅は `hiddenFrom` / `visibleFrom`、配色は `lightHidden` / `darkHidden`。
