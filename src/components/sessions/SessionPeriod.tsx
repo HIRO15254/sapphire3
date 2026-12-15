@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { formatDateTime, formatDuration } from "../../shared/time";
 import type { SessionSummary } from "../../shared/types";
 
+/** セッションの期間と所要時間。一覧の行の説明にも置けるよう、span の2行で出す。 */
 export function SessionPeriod({
   session,
   timezone,
@@ -25,13 +26,13 @@ export function SessionPeriod({
   const end = session.endedAt ?? now ?? asOf;
   return (
     <>
-      <Text size="sm">
-        {formatDateTime(session.startedAt, timezone)} 〜{" "}
-        {session.endedAt === null ? "進行中" : formatDateTime(session.endedAt, timezone)}
+      <Text component="span" display="block" size="sm">
+        {formatDateTime(session.startedAt, timezone)} –{" "}
+        {session.endedAt === null ? "In progress" : formatDateTime(session.endedAt, timezone)}
       </Text>
-      <Text size="sm" c="dimmed">
-        所要時間：
-        {end === undefined ? "計算中" : formatDuration(Math.max(0, end - session.startedAt))}
+      <Text component="span" display="block" size="xs">
+        Duration{" "}
+        {end === undefined ? "Calculating" : formatDuration(Math.max(0, end - session.startedAt))}
       </Text>
     </>
   );

@@ -24,7 +24,7 @@ export default function SignupPage() {
         password: formString(formData, "password"),
       });
       if (error) {
-        return { error: error.message ?? "登録に失敗しました", name, email };
+        return { error: error.message ?? "Couldn't sign up", name, email };
       }
       // Transition の中なので resolveOn: "data" が必要（login.tsx を参照）。
       await router.visit("/", { resolveOn: "data" });
@@ -35,22 +35,30 @@ export default function SignupPage() {
 
   return (
     <AuthCard
-      title="新規登録"
+      title="Sign up"
       action={submit}
       error={state.error}
       footer={
-        <Text size="sm" mt="md" ta="center">
-          登録済みの場合は{" "}
+        <Text size="sm" ta="center">
+          Already have an account?{" "}
           <Anchor component={Link} href="/login">
-            ログイン
+            Sign in
           </Anchor>
         </Text>
       }
     >
-      <TextInput name="name" label="名前" autoComplete="name" required defaultValue={state.name} />
+      <TextInput
+        name="name"
+        label="Name"
+        placeholder="Display name"
+        autoComplete="name"
+        required
+        defaultValue={state.name}
+      />
       <TextInput
         name="email"
-        label="メールアドレス"
+        label="Email"
+        placeholder="you@example.com"
         type="email"
         autoComplete="email"
         required
@@ -58,13 +66,14 @@ export default function SignupPage() {
       />
       <PasswordInput
         name="password"
-        label="パスワード"
-        description={`${MIN_PASSWORD_LENGTH}文字以上`}
+        label="Password"
+        placeholder="Password"
+        description={`At least ${MIN_PASSWORD_LENGTH} characters`}
         autoComplete="new-password"
         required
         minLength={MIN_PASSWORD_LENGTH}
       />
-      <SubmitButton fullWidth>登録する</SubmitButton>
+      <SubmitButton fullWidth>Sign up</SubmitButton>
     </AuthCard>
   );
 }

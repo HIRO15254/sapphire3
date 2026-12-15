@@ -23,7 +23,7 @@ export default function LoginPage() {
         password: formString(formData, "password"),
       });
       if (error) {
-        return { error: error.message ?? "ログインに失敗しました", email };
+        return { error: error.message ?? "Couldn't sign in", email };
       }
       // Transition（フォームアクション）の中なので resolveOn: "data" が必要。
       // 省略すると、画面の反映がこの処理の終了を待ち、お互いに待ち合って止まる。
@@ -35,14 +35,14 @@ export default function LoginPage() {
 
   return (
     <AuthCard
-      title="ログイン"
+      title="Sign in"
       action={submit}
       error={state.error}
       footer={
-        <Text size="sm" mt="md" ta="center">
-          アカウントがない場合は{" "}
+        <Text size="sm" ta="center">
+          Don&apos;t have an account?{" "}
           <Anchor component={Link} href="/signup">
-            新規登録
+            Sign up
           </Anchor>
         </Text>
       }
@@ -50,32 +50,35 @@ export default function LoginPage() {
       {/* 送信後にフォームはリセットされるので、メールアドレスは defaultValue で戻す */}
       <TextInput
         name="email"
-        label="メールアドレス"
+        label="Email"
         type="email"
         autoComplete="email"
+        placeholder="you@example.com"
         required
         defaultValue={state.email}
       />
-      <PasswordInput name="password" label="パスワード" autoComplete="current-password" required />
-      <SubmitButton fullWidth>ログイン</SubmitButton>
-      {passkeyError && (
-        <Alert color="red" variant="light">
-          {passkeyError}
-        </Alert>
-      )}
+      <PasswordInput
+        name="password"
+        label="Password"
+        placeholder="Password"
+        autoComplete="current-password"
+        required
+      />
+      <SubmitButton fullWidth>Sign in</SubmitButton>
+      {passkeyError && <Alert color="red">{passkeyError}</Alert>}
       <ActionButton
         fullWidth
         variant="default"
         action={async () => {
           const result = await auth.signIn.passkey();
           if (result?.error) {
-            setPasskeyError(result.error.message ?? "パスキーでログインできませんでした");
+            setPasskeyError(result.error.message ?? "Couldn't sign in with a passkey");
             return;
           }
           await router.visit("/", { resolveOn: "data" });
         }}
       >
-        パスキーでログイン
+        Sign in with a passkey
       </ActionButton>
     </AuthCard>
   );

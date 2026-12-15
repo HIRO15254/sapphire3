@@ -1,7 +1,9 @@
-/** 人物の表示名。仮登録（名前なし）は、その場の手掛かりがあればそれを出す。 */
-export function playerLabel(name: string | null, clue?: string | null): string {
-  if (name) {
-    return name;
-  }
-  return clue ? `仮: ${clue}` : "仮登録";
-}
+import type { NoteKind } from "../shared/types";
+
+/** メモの種類の表示名。 */
+export const noteKindLabels: Record<NoteKind, string> = {
+  summary: "Summary",
+  observation: "Observation",
+  venue: "Venue note",
+  session: "Session note",
+};

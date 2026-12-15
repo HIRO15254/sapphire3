@@ -1,9 +1,13 @@
-import { Anchor, Button, Group, Stack, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Button, Collapse, Divider, Stack, Text, TextInput } from "@mantine/core";
 import { Link, usePageQuery, useRouter, useShared } from "@void/react";
+import { IconHistory } from "@tabler/icons-react";
 import { useState } from "react";
 import { routeUrl } from "void/routes";
 import { DeleteButton } from "../../../src/components/DeleteButton";
+import { PageHeader } from "../../../src/components/PageHeader";
 import { NoteComposer } from "../../../src/components/notes/NoteComposer";
+import { noteKindLabels } from "../../../src/lib/labels";
+import { noteTargetUrl } from "../../../src/lib/note-target";
 import { formatDateTime } from "../../../src/shared/time";
 import type { Props } from "./index.server";
 
@@ -14,11 +18,26 @@ export default function NotePage(props: Props) {
   const query = usePageQuery();
   const playerId = typeof query.player === "string" ? query.player : null;
   const [target, setTarget] = useState(props.note.target);
+  // 付け替え先を確認して戻ってきたとき（?player=…）は、開いたままにする。
+  const [retargeting, setRetargeting] = useState(playerId !== null);
   return (
-    <Stack>
-      <Title order={2}>{props.targetLabel}</Title>
-      <Text size="xs" c="dimmed">
-        作成 {formatDateTime(props.note.createdAt, timezone)} / 更新{" "}
+    <Stack gap="md">
+      <PageHeader
+        title={noteKindLabels[props.note.target.kind]}
+        back={noteTargetUrl(props.note.target)}
+      >
+        <ActionIcon
+          component={Link}
+          href={routeUrl("/notes/[noteId]/history", { params: { noteId: props.note.id } })}
+          variant="default"
+          size="input-md"
+          aria-label="Edit history"
+        >
+          <IconHistory size={18} />
+        </ActionIcon>
+      </PageHeader>
+      <Text size="xs">
+        Created {formatDateTime(props.note.createdAt, timezone)} · Updated{" "}
         {formatDateTime(props.note.updatedAt, timezone)}
       </Text>
       <NoteComposer
@@ -33,59 +52,67 @@ export default function NotePage(props: Props) {
         timezone={timezone}
         onSaved={(saved) => setVersion(saved.version)}
       />
+      <Divider />
       {props.note.target.kind === "observation" && (
-        <Stack gap="xs">
-          <form
-            method="get"
-            action={routeUrl("/notes/[noteId]", { params: { noteId: props.note.id } })}
+        <Stack gap="sm">
+          <Button
+            variant="default"
+            aria-expanded={retargeting}
+            onClick={() => setRetargeting(!retargeting)}
           >
-            <Group align="end">
-              <TextInput
-                name="player"
-                label="付け替え先の人物ID"
-                defaultValue={playerId ?? ""}
-                required
-              />
-              <Button type="submit" variant="default">
-                同卓候補を確認
-              </Button>
-            </Group>
-          </form>
-          {playerId && playerId !== target.targetId && (
-            <Button
-              variant="light"
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    "原文を残し、指定した人物に付け替えますか？同卓記録との関連は外します。",
-                  )
-                ) {
-                  return;
-                }
-                setTarget({ kind: "observation", targetId: playerId, encounterId: null });
-              }}
-            >
-              この人物に付け替える
-            </Button>
-          )}
+            Move to another player
+          </Button>
+          <Collapse expanded={retargeting}>
+            <Stack gap="sm">
+              <form
+                method="get"
+                action={routeUrl("/notes/[noteId]", { params: { noteId: props.note.id } })}
+              >
+                <Stack gap="sm">
+                  <TextInput
+                    name="player"
+                    label="Player ID to move to"
+                    description="The ID at the end of the player page URL"
+                    placeholder="Player ID"
+                    defaultValue={playerId ?? ""}
+                    required
+                  />
+                  <Button type="submit" variant="default">
+                    Check encounters
+                  </Button>
+                </Stack>
+              </form>
+              {playerId && playerId !== target.targetId && (
+                <Button
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        "Move this note to the specified player? The text is kept, but the note will no longer be linked to an encounter.",
+                      )
+                    ) {
+                      return;
+                    }
+                    setTarget({ kind: "observation", targetId: playerId, encounterId: null });
+                  }}
+                >
+                  Move to this player
+                </Button>
+              )}
+            </Stack>
+          </Collapse>
         </Stack>
       )}
-      <Group justify="space-between">
-        <Anchor
-          component={Link}
-          href={routeUrl("/notes/[noteId]/history", { params: { noteId: props.note.id } })}
-        >
-          編集履歴
-        </Anchor>
-        <DeleteButton
-          kind="note"
-          id={props.note.id}
-          version={version}
-          onDeleted={async () => {
-            await router.visit("/notes", { resolveOn: "data" });
-          }}
-        />
-      </Group>
+      <DeleteButton
+        kind="note"
+        id={props.note.id}
+        version={version}
+        fullWidth
+        onDeleted={async () => {
+          await router.visit("/notes", { resolveOn: "data" });
+        }}
+      >
+        Delete this note
+      </DeleteButton>
     </Stack>
   );
 }

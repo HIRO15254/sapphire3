@@ -1,4 +1,5 @@
 import { ActionIcon, Box, useMantineColorScheme } from "@mantine/core";
+import { IconMoon, IconSun } from "@tabler/icons-react";
 
 /**
  * ライト / ダークの切り替えボタン。選択は localStorage に保存される。
@@ -13,15 +14,15 @@ export function ColorSchemeToggle() {
   return (
     <ActionIcon
       variant="default"
-      size="lg"
-      aria-label="配色を切り替える"
+      size="input-md"
+      aria-label="Toggle color scheme"
       onClick={toggleColorScheme}
     >
-      <Box component="span" darkHidden aria-hidden>
-        ☾
+      <Box component="span" lh={0} darkHidden aria-hidden>
+        <IconMoon size={20} />
       </Box>
-      <Box component="span" lightHidden aria-hidden>
-        ☀
+      <Box component="span" lh={0} lightHidden aria-hidden>
+        <IconSun size={20} />
       </Box>
     </ActionIcon>
   );

@@ -1,29 +1,45 @@
-import { Anchor, Paper, Stack, Text, Title } from "@mantine/core";
-import { Link, useShared } from "@void/react";
+import { Badge, EmptyState, Group, Stack } from "@mantine/core";
+import { useShared } from "@void/react";
+import { IconHistory } from "@tabler/icons-react";
 import { routeUrl } from "void/routes";
 import { MoreLink } from "../../src/components/MoreLink";
+import { PageHeader } from "../../src/components/PageHeader";
+import { RowLink, RowList } from "../../src/components/RowList";
 import { SessionPeriod } from "../../src/components/sessions/SessionPeriod";
 import type { Props } from "./index.server";
 
 export default function SessionsPage({ sessions }: Props) {
   const { timezone } = useShared();
   return (
-    <Stack>
-      <Title order={2}>セッション履歴</Title>
-      {sessions.items.length === 0 && <Text c="dimmed">セッションはありません。</Text>}
-      {sessions.items.map((session) => (
-        <Paper key={session.id} withBorder p="md">
-          <Stack gap="xs">
-            <Anchor
-              component={Link}
+    <Stack gap="md">
+      <PageHeader title="Session history" />
+      {sessions.items.length === 0 ? (
+        <EmptyState
+          icon={<IconHistory />}
+          title="No sessions yet"
+          description="Start a session from Home and it will show up here."
+        />
+      ) : (
+        <RowList>
+          {sessions.items.map((session) => (
+            <RowLink
+              key={session.id}
               href={routeUrl("/sessions/[sessionId]", { params: { sessionId: session.id } })}
-            >
-              {session.venueName}
-            </Anchor>
-            <SessionPeriod session={session} timezone={timezone} />
-          </Stack>
-        </Paper>
-      ))}
+              label={
+                <Group component="span" gap="xs" wrap="nowrap">
+                  {session.venueName}
+                  {session.endedAt === null && (
+                    <Badge variant="dot" color="green" size="sm">
+                      In progress
+                    </Badge>
+                  )}
+                </Group>
+              }
+              description={<SessionPeriod session={session} timezone={timezone} />}
+            />
+          ))}
+        </RowList>
+      )}
       <MoreLink
         href={
           sessions.nextCursor

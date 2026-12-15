@@ -10,17 +10,23 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { Link, useLinkStatus, useShared } from "@void/react";
-import { History, Home, Settings, Store, Users } from "lucide-react";
+import {
+  IconBuildingStore,
+  IconHistory,
+  IconHome,
+  IconSettings,
+  IconUsers,
+} from "@tabler/icons-react";
 import type { ComponentType, ReactNode } from "react";
 import type { Href } from "void/routes";
 import { theme } from "../src/theme";
 
 const NAV: Array<{ href: Href; label: string; icon: ComponentType<{ size?: number }> }> = [
-  { href: "/", label: "ホーム", icon: Home },
-  { href: "/players", label: "プレイヤー", icon: Users },
-  { href: "/venues", label: "店舗", icon: Store },
-  { href: "/sessions", label: "履歴", icon: History },
-  { href: "/settings", label: "設定", icon: Settings },
+  { href: "/", label: "Home", icon: IconHome },
+  { href: "/players", label: "Players", icon: IconUsers },
+  { href: "/venues", label: "Venues", icon: IconBuildingStore },
+  { href: "/sessions", label: "History", icon: IconHistory },
+  { href: "/settings", label: "Settings", icon: IconSettings },
 ];
 
 const BOTTOM_NAV_HEIGHT = 56;
@@ -32,13 +38,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <MantineProvider theme={theme} defaultColorScheme="auto">
       {user ? (
         // スマホは下部ナビ、PCはサイドバー。切り替えはCSSに任せる（SSRと一致させるため）。
+        // 下部ナビの高さには、Mantine がホームインジケーターの分を足す。
         <AppShell
-          navbar={{ width: 200, breakpoint: "sm", collapsed: { mobile: true } }}
+          navbar={{ width: 220, breakpoint: "sm", collapsed: { mobile: true } }}
           footer={{ height: { base: BOTTOM_NAV_HEIGHT, sm: 0 } }}
           padding={0}
         >
-          <AppShell.Navbar p="xs">
-            <Text fw={700} px="sm" py="xs">
+          <AppShell.Navbar p="sm">
+            <Text fw={700} size="lg" px="sm" py="sm">
               sapphire3
             </Text>
             {NAV.map((item) => (
@@ -46,18 +53,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             ))}
           </AppShell.Navbar>
           <AppShell.Main>
-            <Container size="md" px="sm" py="sm">
+            <Container size="sm" px="md" className="page">
               {children}
             </Container>
           </AppShell.Main>
-          <AppShell.Footer hiddenFrom="sm" className="bottom-nav">
+          <AppShell.Footer component="nav" hiddenFrom="sm" className="bottom-nav">
             {NAV.map((item) => (
               <BottomNavItem key={item.href} {...item} />
             ))}
           </AppShell.Footer>
         </AppShell>
       ) : (
-        <Container size="xs" px="sm" py="xl">
+        <Container size="xs" px="md" className="page">
           {children}
         </Container>
       )}
@@ -77,7 +84,9 @@ function SideNavItem({ href, label, icon: Icon }: NavItemProps) {
       component={Link}
       href={href}
       label={label}
-      leftSection={<Icon size={18} />}
+      size="md"
+      variant="rail"
+      leftSection={<Icon size={20} />}
       active={useActive(href)}
     />
   );
@@ -90,11 +99,12 @@ function BottomNavItem({ href, label, icon: Icon }: NavItemProps) {
       component={Link}
       href={href}
       className="bottom-nav-item"
-      c={active ? "indigo" : "dimmed"}
+      data-active={active || undefined}
+      aria-current={active ? "page" : undefined}
     >
       <Stack gap={2} align="center">
-        <Icon size={20} />
-        <Text size="10px" fw={active ? 700 : 400}>
+        <Icon size={22} />
+        <Text size="11px" fw={active ? 700 : 500} lh={1.2}>
           {label}
         </Text>
       </Stack>

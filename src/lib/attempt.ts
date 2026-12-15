@@ -1,6 +1,6 @@
 /** 通信できなかったとき（圏外・タイムアウト・サーバーエラー）に画面へ出す文。 */
 export const NETWORK_ERROR =
-  "通信できませんでした。記録されていない可能性があります。電波の良いところで確認してからやり直してください";
+  "Couldn't reach the server. The change may not have been recorded. Check your connection and try again.";
 
 type Failure = { ok: false; error: { message: string; body?: unknown } };
 

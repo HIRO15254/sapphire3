@@ -170,9 +170,10 @@ function preview(state: EditorState, focused: boolean) {
       } else if (name === "HorizontalRule" && !editing) {
         mark("md-rule");
       }
+      // 編集中の行だけ記法を見せ、ほかの行は整形した見た目にする。原文は変えない。
       if (
         !editing &&
-        [
+        ([
           "HeaderMark",
           "EmphasisMark",
           "StrikethroughMark",
@@ -180,19 +181,16 @@ function preview(state: EditorState, focused: boolean) {
           "CodeInfo",
           "LinkMark",
           "QuoteMark",
-        ].includes(name)
+        ].includes(name) ||
+          (name === "URL" && node.node.parent?.name === "Link"))
       ) {
-        if (readOnly && from < to) {
-          ranges.push(Decoration.replace({}).range(from, to));
-        } else {
-          mark("md-syntax");
-        }
-      }
-      if (!editing && name === "URL" && node.node.parent?.name === "Link") {
-        if (readOnly && from < to) {
-          ranges.push(Decoration.replace({}).range(from, to));
-        } else {
-          mark("md-syntax");
+        // 見出し・引用の記号は、後ろの空白ごと隠して本文を行頭にそろえる。
+        const space =
+          (name === "HeaderMark" || name === "QuoteMark") && state.sliceDoc(to, to + 1) === " "
+            ? 1
+            : 0;
+        if (from < to) {
+          ranges.push(Decoration.replace({}).range(from, to + space));
         }
       }
       if (!editing && name === "ListMark") {

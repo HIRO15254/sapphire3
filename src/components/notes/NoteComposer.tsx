@@ -9,7 +9,8 @@ import { newId } from "../../shared/ids";
 import { fromLocalInput, toLocalInput } from "../../shared/time";
 import { NoteEditor } from "../editor/NoteEditor";
 import { getAutosave } from "./autosave";
-import type { Autosave } from "./autosave";
+import type { Autosave, ServerNote } from "./autosave";
+import { SaveIndicator } from "./SaveIndicator";
 import type { NoteSaved } from "../../shared/schemas";
 import type { EncounterChoice, HighlightRule, NoteTarget } from "../../shared/types";
 
@@ -19,7 +20,7 @@ export type NoteComposerProps = {
   /** メモID。新規も入力開始前に呼び出し側が newId() で決めて、同じ値を渡し続ける。 */
   noteId: string;
   /** サーバーにある最新版。まだ作成していない新規メモは null。 */
-  note: { version: number; markdown: string; observedAt: number | null; createdAt: number } | null;
+  note: ServerNote | null;
   /** 保存先（新規の初期値、または既存メモの現在の対象） */
   target: NoteTarget;
   targetLabel: string;
@@ -31,12 +32,19 @@ export type NoteComposerProps = {
   /** 表示用のタイムゾーン */
   timezone: string;
   /**
-   * 保存先がまだ確定していない（仮登録者の入卓が送信中）。true の間は端末にだけ保存し、サーバーへ送らない。
+   * 保存先がまだ確定していない（Anonymous の入卓が送信中）。true の間は端末にだけ保存し、サーバーへ送らない。
    * "failed" は入卓が拒否された状態。原稿を残し、「保存先を再選択」と表示する。
    */
   targetState?: "ready" | "pending" | "failed";
   onSaved?: (saved: NoteSaved) => void;
   autoFocus?: boolean;
+  placeholder?: string;
+  /**
+   * 卓の人物のシート用。対象名の見出しを出さず、枠なしで親の幅と高さいっぱいに広げる。長い本文はエディターの中でスクロールする。
+   * 要確認になったときの原文のコピーや最新版との見比べは、メモの画面に任せる。
+   */
+  compact?: boolean;
+  onFocusChange?: (focused: boolean) => void;
 };
 
 /** 入力は常に端末の原稿を優先し、競合してもサーバー本文で上書きしない。 */
@@ -101,7 +109,7 @@ export function NoteComposer(props: NoteComposerProps) {
             };
           }
           if (!reply.result) {
-            throw new Error("保存結果を取得できませんでした");
+            throw new Error("Could not get the save result");
           }
           return { ok: true, saved: reply.result };
         },
@@ -179,42 +187,55 @@ export function NoteComposer(props: NoteComposerProps) {
   }, [generation]);
 
   if (user?.id !== props.ownerId) {
-    return <Text size="sm">元の本人でログインすると下書きを再開できます。</Text>;
+    return <Text size="sm">Sign in as the original user to resume this draft.</Text>;
   }
-  if (!view) {
-    return (
-      <Text size="sm" c="dimmed">
-        下書きを確認しています…
-      </Text>
-    );
-  }
-  const statusLabels = {
-    local: "端末にのみ保存",
-    sending: "送信中",
-    saved: "保存済み",
-    review: "要確認",
-  };
+  // 端末の下書きを確かめる間も同じエディターを読み取り専用で出しておき、確認できたらそのまま編集に切り替える。
+  const target = view?.target ?? props.target;
+  // 卓の画面では入力欄がいつも出ている。まだ何も書いていない新規メモに「端末にのみ保存」とは出さない。
+  const untouched =
+    props.compact === true &&
+    view !== null &&
+    view.baseVersion === null &&
+    view.generation === 0 &&
+    view.markdown === "";
+  // compact のエディターは親の端まで広がるので、ほかの表示は自分で左右を空ける。
+  const inset = props.compact ? "md" : undefined;
   return (
-    <Stack gap="xs">
-      <Text size="sm">{view.targetLabel}</Text>
-      <Text size="xs" c="dimmed" role="status">
-        {statusLabels[view.status]}
-      </Text>
-      {warning && <Alert color="red">{warning}</Alert>}
-      {view.message && (
-        <Alert color={view.status === "review" ? "orange" : "yellow"}>{view.message}</Alert>
+    <Stack
+      gap={props.compact ? "xs" : "sm"}
+      h={props.compact ? "100%" : undefined}
+      mih={props.compact ? 0 : undefined}
+    >
+      {!props.compact && (
+        <Text size="sm" fw={600} lineClamp={1}>
+          {view?.targetLabel ?? props.targetLabel}
+        </Text>
       )}
-      {view.targetState === "failed" && (
-        <Alert color="orange">
-          保存先を選び直してください。メモ一覧の下書きから人物を選び直せます。
+      {warning && (
+        <Alert color="red" mx={inset}>
+          {warning}
         </Alert>
       )}
-      {view.target.kind === "observation" && (
+      {view?.message && (
+        <Alert color={view.status === "review" ? "orange" : "yellow"} mx={inset}>
+          {view.message}
+        </Alert>
+      )}
+      {view?.targetState === "failed" && (
+        <Alert color="orange" mx={inset}>
+          Choose where to save this again. You can pick the player again from the drafts in your
+          notes list.
+        </Alert>
+      )}
+      {target.kind === "observation" && (
         <>
           <TextInput
             type="datetime-local"
-            label="観測日時"
-            value={view.observedAt === null ? "" : toLocalInput(view.observedAt, props.timezone)}
+            label="Observed at"
+            disabled={!view}
+            value={
+              view && view.observedAt !== null ? toLocalInput(view.observedAt, props.timezone) : ""
+            }
             onChange={(event) =>
               controller.current?.edit({
                 observedAt: fromLocalInput(event.currentTarget.value, props.timezone),
@@ -223,59 +244,76 @@ export function NoteComposer(props: NoteComposerProps) {
           />
           {props.encounterChoices && (
             <Select
-              label="同卓記録"
+              label="Encounter"
+              placeholder="Choose an encounter"
               clearable
+              disabled={!view}
               data={props.encounterChoices.map((choice) => ({
                 value: choice.id,
                 label: choice.label,
               }))}
-              value={view.target.encounterId ?? null}
+              value={target.encounterId ?? null}
               onChange={(encounterId) =>
-                controller.current?.edit({ target: { ...view.target, encounterId } })
+                controller.current?.edit({ target: { ...target, encounterId } })
               }
             />
           )}
         </>
       )}
       <NoteEditor
-        value={view.markdown}
+        value={view?.markdown ?? props.note?.markdown ?? ""}
         highlights={props.highlights}
+        readOnly={!view}
+        corner={untouched ? null : <SaveIndicator state={view?.status ?? "checking"} />}
         autoFocus={props.autoFocus}
+        placeholder={props.placeholder}
+        fill={props.compact}
+        minHeight={props.compact ? "4.5rem" : undefined}
         onChange={(markdown) => controller.current?.edit({ markdown })}
+        onFocusChange={props.onFocusChange}
       />
-      {view.status === "review" && (
-        <Stack gap="xs">
-          <Text size="sm">
-            自動保存を停止しました。原文をコピーしてから最新版を開き直してください。
-          </Text>
-          <Button
-            variant="default"
-            onClick={() => {
-              void navigator.clipboard
-                .writeText(view.markdown)
-                .catch(() =>
-                  setWarning("コピーできません。入力欄の原文を選択してコピーしてください。"),
-                );
-            }}
+      {view?.status === "review" &&
+        (props.compact ? (
+          <Anchor component={Link} size="sm" href={routeUrl("/notes")} mx={inset} mb="xs">
+            Autosave stopped. Review it in the drafts in your notes list
+          </Anchor>
+        ) : (
+          <Stack gap="xs">
+            <Text size="sm">Autosave stopped. Copy your text, then reopen the latest version.</Text>
+            <Button
+              variant="default"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(view.markdown)
+                  .catch(() =>
+                    setWarning(
+                      "Could not copy. Select the text in the editor and copy it manually.",
+                    ),
+                  );
+              }}
+            >
+              Copy your text
+            </Button>
+            {props.note && (
+              <>
+                <Text size="sm">Server version (when loaded)</Text>
+                <NoteEditor value={props.note.markdown} highlights={props.highlights} readOnly />
+              </>
+            )}
+          </Stack>
+        ))}
+      {view &&
+        view.baseVersion !== null &&
+        !props.compact &&
+        (router.path === "/" || router.path === "/notes/new") && (
+          <Anchor
+            component={Link}
+            size="sm"
+            href={routeUrl("/notes/[noteId]", { params: { noteId: props.noteId } })}
           >
-            原文をコピー
-          </Button>
-          {props.note && (
-            <>
-              <Text size="sm">サーバーの本文（読み込み時）</Text>
-              <NoteEditor value={props.note.markdown} highlights={props.highlights} readOnly />
-            </>
-          )}
-        </Stack>
-      )}
-      {view.baseVersion !== null && (router.path === "/" || router.path === "/notes/new") && (
-        <Anchor
-          component={Link}
-          href={routeUrl("/notes/[noteId]", { params: { noteId: props.noteId } })}
-        >
-          保存したメモを開く
-        </Anchor>
-      )}
+            Open saved note
+          </Anchor>
+        )}
     </Stack>
   );
 }

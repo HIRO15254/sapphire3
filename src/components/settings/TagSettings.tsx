@@ -1,149 +1,112 @@
-import {
-  Alert,
-  Button,
-  Collapse,
-  Group,
-  Paper,
-  Select,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import { Button, Divider, NavLink, Stack, Text } from "@mantine/core";
 import { action } from "@void/react";
-import { useActionState, useState } from "react";
-import { actionErrorMessage } from "../../lib/action-error";
+import { IconPencil, IconPlus } from "@tabler/icons-react";
+import { useState } from "react";
 import { attempt } from "../../lib/attempt";
-import { formString } from "../../lib/form-data";
-import { newId } from "../../shared/ids";
-import { createTagSchema, TAG_COLORS } from "../../shared/schemas";
+import { groupTags } from "../../lib/tags";
 import type { Tag } from "../../shared/types";
 import { DeleteButton } from "../DeleteButton";
-import { SubmitButton } from "../SubmitButton";
-import { TagBadge } from "../TagBadge";
-
-type TagFormState = {
-  error: string | null;
-  values: { name: string; category: string; color: string };
-};
-
-function TagForm({ tag }: { tag?: Tag }) {
-  const initial: TagFormState = {
-    error: null,
-    values: { name: tag?.name ?? "", category: tag?.category ?? "", color: tag?.color ?? "blue" },
-  };
-  const [color, setColor] = useState<string | null>(null);
-  const [state, submit] = useActionState(
-    async (_previous: TagFormState, data: FormData): Promise<TagFormState> => {
-      const values = {
-        name: formString(data, "name"),
-        category: formString(data, "category"),
-        color: formString(data, "color"),
-      };
-      const parsed = createTagSchema.safeParse({ id: tag?.id ?? newId(), ...values });
-      if (!parsed.success) {
-        setColor(null);
-        return { error: parsed.error.issues.map((issue) => issue.message).join("、"), values };
-      }
-      const fields = parsed.data;
-      const result = tag
-        ? await attempt(() =>
-            action("/settings?updateTag", {
-              data: { ...fields, tagId: tag.id, expectedVersion: tag.version },
-            }),
-          )
-        : await attempt(() => action("/settings?createTag", { data: fields }));
-      setColor(null);
-      if (!result.ok) {
-        return { error: actionErrorMessage(result.error), values };
-      }
-      return initial;
-    },
-    initial,
-  );
-
-  return (
-    <form action={submit}>
-      <Stack gap="xs">
-        {state.error && <Alert color="red">{state.error}</Alert>}
-        <TextInput
-          name="name"
-          label="タグ名"
-          defaultValue={state.values.name}
-          maxLength={30}
-          required
-        />
-        <TextInput
-          name="category"
-          label="カテゴリ（任意）"
-          defaultValue={state.values.category}
-          maxLength={30}
-        />
-        <Select
-          name="color"
-          label="色"
-          data={TAG_COLORS}
-          value={color ?? state.values.color}
-          onChange={(value) => {
-            if (value !== null) {
-              setColor(value);
-            }
-          }}
-          allowDeselect={false}
-          required
-        />
-        <Group>
-          <SubmitButton>{tag ? "変更を保存" : "追加"}</SubmitButton>
-          {tag && <DeleteButton kind="tag" id={tag.id} version={tag.version} />}
-        </Group>
-      </Stack>
-    </form>
-  );
-}
-
-function TagRow({ tag }: { tag: Tag }) {
-  const [opened, setOpened] = useState(false);
-  return (
-    <Paper withBorder p="sm">
-      <Stack gap="sm">
-        <Group justify="space-between" wrap="nowrap">
-          <Group gap="xs">
-            <TagBadge tag={tag} />
-            <Text size="sm" c="dimmed">
-              {tag.category ?? "カテゴリなし"}
-            </Text>
-          </Group>
-          <Button
-            variant="subtle"
-            size="compact-sm"
-            aria-expanded={opened}
-            onClick={() => setOpened((current) => !current)}
-          >
-            {opened ? "閉じる" : "編集"}
-          </Button>
-        </Group>
-        <Collapse expanded={opened}>
-          <TagForm tag={tag} />
-        </Collapse>
-      </Stack>
-    </Paper>
-  );
-}
+import { RowList } from "../RowList";
+import { Section } from "../Section";
+import { Sheet } from "../Sheet";
+import { TagForm } from "../TagForm";
+import { TagPill } from "../TagPill";
 
 export function TagSettings({ tags }: { tags: Array<Tag> }) {
+  // 編集中のタグ（"new" は追加）。閉じる動きの間も中身を残すため、開閉とは別に持つ。
+  const [target, setTarget] = useState<string>("new");
+  const [opened, setOpened] = useState(false);
+  const editing = tags.find((tag) => tag.id === target);
+  const close = () => setOpened(false);
+  // カテゴリを1つも使っていなければ、見出しを出さない。
+  const categorized = tags.some((tag) => tag.category !== null);
   return (
-    <Stack gap="sm">
-      <Title order={3}>人物タグ</Title>
-      {tags.length === 0 && <Text c="dimmed">まだタグはありません。</Text>}
-      {tags.map((tag) => (
-        <TagRow key={`${tag.id}:${tag.version}`} tag={tag} />
-      ))}
-      <Paper withBorder p="sm">
+    <Section
+      title="Tags"
+      action={
+        <Button
+          variant="default"
+          size="sm"
+          leftSection={<IconPlus size={16} />}
+          onClick={() => {
+            setTarget("new");
+            setOpened(true);
+          }}
+        >
+          Add
+        </Button>
+      }
+    >
+      {tags.length === 0 ? (
+        <Text size="sm">
+          No tags yet. Create markers like &quot;Aggro&quot; or &quot;Regular&quot; to compare
+          players at the table.
+        </Text>
+      ) : (
         <Stack gap="sm">
-          <Title order={4}>タグを追加</Title>
-          <TagForm />
+          {groupTags(tags).map((group) => (
+            <Stack key={group.category ?? ""} gap={6}>
+              {categorized && (
+                <Text size="sm" fw={600}>
+                  {group.category ?? "No category"}
+                </Text>
+              )}
+              <RowList>
+                {group.tags.map((tag) => (
+                  <NavLink
+                    key={tag.id}
+                    component="button"
+                    type="button"
+                    variant="rail"
+                    px="md"
+                    py="sm"
+                    label={<TagPill tag={tag} />}
+                    rightSection={<IconPencil size={16} aria-hidden />}
+                    aria-label={`Edit ${tag.name}`}
+                    onClick={() => {
+                      setTarget(tag.id);
+                      setOpened(true);
+                    }}
+                  />
+                ))}
+              </RowList>
+            </Stack>
+          ))}
         </Stack>
-      </Paper>
-    </Stack>
+      )}
+      <Sheet
+        opened={opened && (target === "new" || editing !== undefined)}
+        onClose={close}
+        title={target === "new" ? "Add tag" : "Edit tag"}
+      >
+        {target === "new" ? (
+          <TagForm
+            save={(fields) => attempt(() => action("/settings?createTag", { data: fields }))}
+            onDone={close}
+          />
+        ) : (
+          editing && (
+            <Stack gap="md">
+              <TagForm
+                key={`${editing.id}:${editing.version}`}
+                tag={editing}
+                save={(fields) =>
+                  attempt(() =>
+                    action("/settings?updateTag", {
+                      data: { ...fields, tagId: editing.id, expectedVersion: editing.version },
+                    }),
+                  )
+                }
+                onDone={close}
+              />
+              <Divider />
+              <DeleteButton kind="tag" id={editing.id} version={editing.version} fullWidth>
+                Delete this tag
+              </DeleteButton>
+            </Stack>
+          )
+        )}
+      </Sheet>
+    </Section>
   );
 }

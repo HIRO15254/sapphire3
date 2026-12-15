@@ -12,7 +12,7 @@ export function MoreLink({ href }: { href: RouteUrl | null }) {
   }
   return (
     <Button component={Link} href={href} variant="default" fullWidth>
-      次の50件
+      Next 50
     </Button>
   );
 }

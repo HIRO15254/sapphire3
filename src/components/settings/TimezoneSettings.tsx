@@ -1,4 +1,4 @@
-import { Alert, Select, Stack, Title } from "@mantine/core";
+import { Alert, Group, Select, Stack } from "@mantine/core";
 import { action } from "@void/react";
 import { useActionState, useState } from "react";
 import { actionErrorMessage } from "../../lib/action-error";
@@ -18,7 +18,7 @@ export function TimezoneSettings({ timezone }: { timezone: string }) {
       const parsed = setTimezoneSchema.safeParse({ timezone: submitted });
       if (!parsed.success) {
         setSelected(null);
-        return { error: "タイムゾーンを選択してください。", timezone: submitted };
+        return { error: "Select a time zone.", timezone: submitted };
       }
       const result = await attempt(() => action("/settings?setTimezone", { data: parsed.data }));
       setSelected(null);
@@ -28,14 +28,14 @@ export function TimezoneSettings({ timezone }: { timezone: string }) {
   );
 
   return (
-    <Stack gap="sm">
-      <Title order={3}>タイムゾーン</Title>
-      <form action={submit}>
-        <Stack gap="sm">
-          {state.error && <Alert color="red">{state.error}</Alert>}
+    <form action={submit}>
+      <Stack gap="sm">
+        {state.error && <Alert color="red">{state.error}</Alert>}
+        <Group align="flex-end" wrap="nowrap" gap="sm">
           <Select
             name="timezone"
-            label="日時の表示"
+            label="Time zone"
+            placeholder="Choose a time zone"
             data={TIMEZONES}
             value={selected ?? state.timezone}
             onChange={(value) => {
@@ -45,10 +45,11 @@ export function TimezoneSettings({ timezone }: { timezone: string }) {
             }}
             allowDeselect={false}
             required
+            flex={1}
           />
-          <SubmitButton>保存</SubmitButton>
-        </Stack>
-      </form>
-    </Stack>
+          <SubmitButton variant="default">Save</SubmitButton>
+        </Group>
+      </Stack>
+    </form>
   );
 }

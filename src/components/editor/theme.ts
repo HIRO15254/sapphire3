@@ -1,15 +1,15 @@
 import { EditorView } from "@codemirror/view";
 
-export function editorTheme(minHeight: string) {
+export function editorTheme(minHeight: string, fill = false) {
   return EditorView.theme({
+    // 枠線・角丸・フォーカスの輪は外側の .note-editor（src/app.css）が持つ。
     "&": {
       color: "var(--mantine-color-text)",
-      backgroundColor: "var(--mantine-color-body)",
+      backgroundColor: "transparent",
       fontSize: "16px",
       minHeight,
+      height: fill ? "100%" : "auto",
       boxSizing: "border-box",
-      border: "1px solid var(--mantine-color-default-border)",
-      borderRadius: "var(--mantine-radius-sm)",
     },
     ".cm-scroller": {
       fontFamily: "var(--mantine-font-family)",
@@ -17,14 +17,15 @@ export function editorTheme(minHeight: string) {
       overflow: "auto",
     },
     ".cm-content": {
-      minHeight: `calc(${minHeight} - 2px)`,
+      minHeight: fill ? "100%" : minHeight,
       boxSizing: "border-box",
-      padding: "10px 12px",
+      // 枠なしで広げるときは、左右を画面の余白に揃える。
+      padding: fill ? "4px var(--mantine-spacing-md) var(--mantine-spacing-md)" : "12px 14px",
       overflowWrap: "anywhere",
       caretColor: "var(--mantine-color-text)",
     },
     ".cm-line": { padding: "0" },
-    "&.cm-focused": { outline: "2px solid var(--mantine-primary-color-filled)" },
+    "&.cm-focused": { outline: "none" },
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
       backgroundColor: "var(--mantine-primary-color-light)",
     },
@@ -42,7 +43,6 @@ export function editorTheme(minHeight: string) {
     ".md-strong": { fontWeight: "700" },
     ".md-emphasis": { fontStyle: "italic" },
     ".md-strike": { textDecoration: "line-through" },
-    ".md-syntax": { opacity: "0.25" },
     ".md-code, .md-code-block": {
       fontFamily: "var(--mantine-font-family-monospace)",
       backgroundColor: "var(--mantine-color-default-hover)",

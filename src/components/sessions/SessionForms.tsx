@@ -5,11 +5,17 @@ import { routeUrl } from "void/routes";
 import { SubmitButton } from "../SubmitButton";
 import { actionErrorMessage } from "../../lib/action-error";
 import { attempt } from "../../lib/attempt";
-import { playerLabel } from "../../lib/labels";
+import { playerLabel } from "../../shared/player-label";
 import { newId } from "../../shared/ids";
+import { SEAT_COUNT_MAX } from "../../shared/schemas";
 import type { PlayerRef } from "../../shared/schemas";
 import { fromLocalInput, toLocalInput, formatDateTime } from "../../shared/time";
 import type { EncounterRow, SessionDetail } from "../../shared/types";
+
+const SEATS = Array.from({ length: SEAT_COUNT_MAX }, (_, index) => ({
+  value: String(index + 1),
+  label: `Seat ${index + 1}`,
+}));
 
 export function SessionCorrection({
   detail,
@@ -36,12 +42,12 @@ export function SessionCorrection({
         ? original.endedAt
         : fromLocalInput(end, timezone);
     if (startedAt === null || !venueId || (end && endedAt === null)) {
-      return "店舗と正しい日時を入力してください。";
+      return "Enter a venue and a valid date and time.";
     }
     if (
       endedAt === null &&
       original.endedAt !== null &&
-      !window.confirm("終了を取り消し、進行中に戻しますか？")
+      !window.confirm("Remove the end time and set the session back to in progress?")
     ) {
       return null;
     }
@@ -59,10 +65,11 @@ export function SessionCorrection({
   }, null);
   return (
     <form action={submit}>
-      <Stack gap="sm">
+      <Stack gap="md">
         {error && <Alert color="red">{error}</Alert>}
         <Select
-          label="店舗"
+          label="Venue"
+          placeholder="Select a venue"
           name="venueId"
           required
           data={detail.venues.map((venue) => ({ value: venue.id, label: venue.name }))}
@@ -71,7 +78,7 @@ export function SessionCorrection({
         />
         <TextInput
           type="datetime-local"
-          label="開始"
+          label="Start"
           name="start"
           required
           value={start}
@@ -79,13 +86,13 @@ export function SessionCorrection({
         />
         <TextInput
           type="datetime-local"
-          label="終了"
+          label="End"
           name="end"
-          description="空欄にすると終了を取り消し、進行中に戻します。"
+          description="Leave blank to remove the end time and set the session back to in progress."
           value={end}
           onChange={(event) => setEnd(event.currentTarget.value)}
         />
-        <SubmitButton>訂正を保存</SubmitButton>
+        <SubmitButton fullWidth>Save correction</SubmitButton>
       </Stack>
     </form>
   );
@@ -118,6 +125,7 @@ export function EncounterForm({
     !encounter || encounter.leftAt === null ? "" : toLocalInput(encounter.leftAt, timezone),
   );
   const [clue, setClue] = useState(encounter?.clue ?? "");
+  const [seat, setSeat] = useState<string | null>(encounter?.seat ? String(encounter.seat) : null);
   const [destinationId, setDestinationId] = useState<string | null>(detail.session.id);
   const [error, submit] = useActionState(async (_previous: string | null) => {
     const initialStart = original.encounter?.joinedAt ?? original.session.startedAt;
@@ -131,17 +139,19 @@ export function EncounterForm({
         ? initialEnd
         : fromLocalInput(end, timezone);
     if (joinedAt === null || (end && leftAt === null)) {
-      return "正しい日時を入力してください。";
+      return "Enter a valid date and time.";
     }
     const params = { sessionId: original.session.id };
     const target = original.encounter;
     if (target) {
       if (!playerId) {
-        return "人物を選んでください。";
+        return "Select a player.";
       }
       if (
         playerId !== target.playerId &&
-        !window.confirm("表示中の、この区間に紐づく観測も選択した人物へ移します。訂正しますか？")
+        !window.confirm(
+          "Observations linked to this period will also move to the selected player. Correct this encounter?",
+        )
       ) {
         return null;
       }
@@ -157,6 +167,7 @@ export function EncounterForm({
             joinedAt,
             leftAt,
             clue,
+            seat: seat === null ? null : Number(seat),
             destination: destination
               ? { sessionId: destination.id, version: destination.version }
               : undefined,
@@ -168,10 +179,10 @@ export function EncounterForm({
       }
     } else {
       if (mode === "existing" && !playerId) {
-        return "相手を選んでください。";
+        return "Select a player.";
       }
       if (mode === "named" && !name.trim()) {
-        return "名前を入力してください。";
+        return "Enter a name.";
       }
       const player: PlayerRef =
         mode === "existing" && playerId
@@ -186,7 +197,8 @@ export function EncounterForm({
             player,
             joinedAt,
             leftAt,
-            clue,
+            clue: mode === "temporary" ? "" : clue,
+            seat: seat === null ? null : Number(seat),
           },
         }),
       );
@@ -197,37 +209,45 @@ export function EncounterForm({
     onSaved();
     return null;
   }, null);
+  // Anonymous（名前なし）には手掛かりを入力しない。訂正では、すでにある手掛かりをそのまま保つ。
+  const anonymous =
+    encounter || mode === "existing"
+      ? (playerId === encounter?.playerId
+          ? encounter.playerName
+          : detail.candidates.find((player) => player.id === playerId)?.name) === null
+      : mode === "temporary";
   const choices = detail.candidates.map((player) => ({
     value: player.id,
-    label: playerLabel(player.name, player.last?.clue),
+    label: playerLabel(player.name, player.id),
   }));
   if (encounter && !choices.some((choice) => choice.value === encounter.playerId)) {
     choices.unshift({
       value: encounter.playerId,
-      label: playerLabel(encounter.playerName, encounter.clue),
+      label: playerLabel(encounter.playerName, encounter.playerId),
     });
   }
   return (
     <form action={submit}>
-      <Stack gap="sm">
+      <Stack gap="md">
         {error && <Alert color="red">{error}</Alert>}
         {!encounter && (
           <Select
-            label="相手の登録方法"
+            label="Player type"
             name="mode"
             value={mode}
             onChange={setMode}
             allowDeselect={false}
             data={[
-              { value: "existing", label: "登録済みの人物" },
-              { value: "named", label: "新規（名前あり）" },
-              { value: "temporary", label: "新規（仮登録）" },
+              { value: "existing", label: "Existing player" },
+              { value: "named", label: "New (named)" },
+              { value: "temporary", label: "New (Anonymous)" },
             ]}
           />
         )}
         {(encounter || mode === "existing") && (
           <Select
-            label="人物"
+            label="Player"
+            placeholder="Select a player"
             name="playerId"
             searchable
             required
@@ -238,7 +258,8 @@ export function EncounterForm({
         )}
         {!encounter && mode === "named" && (
           <TextInput
-            label="名前"
+            label="Name"
+            placeholder="Name"
             name="name"
             required
             maxLength={100}
@@ -248,7 +269,7 @@ export function EncounterForm({
         )}
         <TextInput
           type="datetime-local"
-          label="入卓"
+          label="Joined"
           name="start"
           required
           value={start}
@@ -256,29 +277,43 @@ export function EncounterForm({
         />
         <TextInput
           type="datetime-local"
-          label="個別退卓"
+          label="Left"
           name="end"
-          description="空欄ならセッション終了に従います。"
+          description="Leave blank to follow the session end."
           value={end}
           onChange={(event) => setEnd(event.currentTarget.value)}
         />
-        <Textarea
-          label="手掛かり"
-          name="clue"
-          maxLength={200}
-          value={clue}
-          onChange={(event) => setClue(event.currentTarget.value)}
+        <Select
+          label="Seat"
+          placeholder="Not set"
+          name="seat"
+          clearable
+          data={SEATS}
+          value={seat}
+          onChange={setSeat}
         />
+        {!anonymous && (
+          <Textarea
+            label="Clue"
+            placeholder="Black cap"
+            autosize
+            minRows={1}
+            name="clue"
+            maxLength={200}
+            value={clue}
+            onChange={(event) => setClue(event.currentTarget.value)}
+          />
+        )}
         {encounter && (
           <>
             <Select
-              label="所属セッション"
+              label="Session"
               name="destination"
               value={destinationId}
               onChange={setDestinationId}
               allowDeselect={false}
               data={[
-                { value: detail.session.id, label: "このセッション" },
+                { value: detail.session.id, label: "This session" },
                 ...original.otherSessions.map((session) => ({
                   value: session.id,
                   label: `${session.venueName} ${formatDateTime(session.startedAt, timezone)}`,
@@ -286,25 +321,22 @@ export function EncounterForm({
               ]}
             />
             <Text size="sm">
-              人物を変更すると、次の観測だけが移ります。まとめ・タグは移りません。
+              Changing the player moves only the observations below. The summary and tags stay.
             </Text>
-            {encounter.notes.length === 0 && (
-              <Text size="sm" c="dimmed">
-                紐づく観測はありません。
-              </Text>
-            )}
+            {encounter.notes.length === 0 && <Text size="sm">No linked observations.</Text>}
             {encounter.notes.map((note) => (
               <Anchor
                 key={note.id}
+                size="sm"
                 component={Link}
                 href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
               >
-                {note.excerpt || "本文なし"}
+                {note.excerpt || "No content"}
               </Anchor>
             ))}
           </>
         )}
-        <SubmitButton>{encounter ? "訂正を保存" : "同卓記録を追加"}</SubmitButton>
+        <SubmitButton fullWidth>{encounter ? "Save correction" : "Add encounter"}</SubmitButton>
       </Stack>
     </form>
   );

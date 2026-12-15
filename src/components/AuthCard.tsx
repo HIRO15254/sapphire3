@@ -1,4 +1,4 @@
-import { Alert, Paper, Stack, Title } from "@mantine/core";
+import { Alert, Paper, Stack, Text, Title } from "@mantine/core";
 import type { ReactNode } from "react";
 
 type AuthCardProps = {
@@ -13,21 +13,27 @@ type AuthCardProps = {
 /** ログイン・新規登録画面の共通の枠。 */
 export function AuthCard({ title, action, error, children, footer }: AuthCardProps) {
   return (
-    <Paper withBorder p="xl" mt="xl" maw={420} mx="auto">
-      <Title order={2} mb="lg">
-        {title}
-      </Title>
-      <form action={action}>
-        <Stack>
-          {error && (
-            <Alert color="red" variant="light">
-              {error}
-            </Alert>
-          )}
-          {children}
-        </Stack>
-      </form>
+    <Stack gap="lg" maw={420} mx="auto" pt="xl">
+      <div>
+        <Text fw={700} size="xl" ta="center">
+          sapphire3
+        </Text>
+        <Text size="sm" ta="center">
+          Table-mates notes
+        </Text>
+      </div>
+      <Paper withBorder p="lg">
+        <Title order={1} size="h3" mb="md">
+          {title}
+        </Title>
+        <form action={action}>
+          <Stack gap="md">
+            {error && <Alert color="red">{error}</Alert>}
+            {children}
+          </Stack>
+        </form>
+      </Paper>
       {footer}
-    </Paper>
+    </Stack>
   );
 }

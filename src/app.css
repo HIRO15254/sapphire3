@@ -1,9 +1,64 @@
 /* アプリ共通の最小限のスタイル。部品ごとの見た目は Mantine の props で指定する。 */
 
+:root {
+  /* 画面の上下の余白。卓の画面は、これを引いた高さにぴったり収める。 */
+  --page-pad-top: var(--mantine-spacing-xs);
+  --page-pad-bottom: var(--mantine-spacing-md);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ダブルタップによる拡大の待ち時間をなくす */
+a,
+button,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* 画面の枠。下はホームインジケーターの分だけ空ける。 */
+.page {
+  padding-top: var(--page-pad-top);
+  padding-bottom: calc(var(--page-pad-bottom) + env(safe-area-inset-bottom));
+}
+
+/* 下の階層の画面の見出し。戻るボタンと一緒に上端へ固定する。 */
+.page-header-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  margin-top: calc(var(--page-pad-top) * -1);
+  margin-inline: calc(var(--mantine-spacing-md) * -1);
+  padding: calc(env(safe-area-inset-top) + var(--mantine-spacing-xs)) var(--mantine-spacing-md)
+    var(--mantine-spacing-xs);
+  background: var(--mantine-color-body);
+  border-bottom: 1px solid var(--mantine-color-border);
+}
+
+/* 行の一覧（RowList）。行の間に区切り線を引く。 */
+.row-list {
+  overflow: hidden;
+}
+
+.row-list > * {
+  border-radius: 0;
+}
+
+.row-list > * + * {
+  border-top: 1px solid var(--mantine-color-border);
+}
+
 .bottom-nav {
   display: flex;
   align-items: stretch;
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .bottom-nav-item {
@@ -11,4 +66,113 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--mantine-color-dimmed);
+}
+
+.bottom-nav-item[data-active] {
+  color: var(--mantine-primary-color-text);
+}
+
+/* 色の選択肢（タグの色）。選択中は輪で示す。 */
+.color-choice {
+  cursor: pointer;
+}
+
+.color-choice[aria-checked="true"] {
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 2px;
+}
+
+/* 中身を端まで広げるシート（Sheet の flush）。 */
+.sheet-flush {
+  padding: 0;
+}
+
+/* Markdown エディター。装飾ボタンの列と本文を1つの枠に入れ、枠全体を入力欄として見せる。 */
+.note-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.note-editor:focus-within {
+  border-color: var(--mantine-primary-color-filled);
+  box-shadow: 0 0 0 1px var(--mantine-primary-color-filled);
+}
+
+/* 枠なしで親の幅と高さいっぱいに広げる形（卓の人物のシート）。装飾ボタンの列は下端に置く。 */
+.note-editor[data-fill] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.note-editor[data-fill]:focus-within {
+  box-shadow: none;
+}
+
+.note-editor[data-fill] .note-editor-fallback {
+  padding: 4px var(--mantine-spacing-md) var(--mantine-spacing-md);
+}
+
+/* 装飾ボタン。枠の中に並べるので、ボタンごとの枠線は付けない。 */
+.note-editor-tool {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.note-editor-tool:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.note-editor-tool:active {
+  background: var(--mantine-color-default-hover);
+}
+
+@media (hover: hover) {
+  .note-editor-tool:hover {
+    background: var(--mantine-color-default-hover);
+  }
+}
+
+/* エディターを組み立てるまでの表示。本文と同じ余白・文字にして、切り替わりでずれないようにする。 */
+.note-editor-fallback {
+  margin: 0;
+  padding: 12px 14px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mantine-font-family);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+/* 枠の右下に固定する表示（保存の状態）。本文が長くても同じ位置に残る。 */
+.note-editor-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.note-editor-corner {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+}
+
+/* 最後の行が印の下に隠れないよう、本文の下を空ける。 */
+.note-editor[data-with-corner] .cm-content,
+.note-editor[data-with-corner] .note-editor-fallback {
+  padding-bottom: 38px;
 }

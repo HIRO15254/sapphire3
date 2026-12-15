@@ -2,8 +2,12 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, placeholder as editorPlaceholder } from "@codemirror/view";
+import { Box, Divider } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { HighlightRule } from "../../shared/types";
+import { EditorToolbar } from "./EditorToolbar";
+import { formatCommands } from "./format-commands";
 import { highlightPlugin } from "./highlight-plugin";
 import { markdownPreview } from "./markdown-preview";
 import { editorTheme } from "./theme";
@@ -23,6 +27,15 @@ export type NoteEditorProps = {
   placeholder?: string;
   /** 最小の高さ（CSSの値）。内容に合わせて伸びる */
   minHeight?: string;
+  /**
+   * true なら枠なしで親の幅と高さいっぱいに広げ、装飾ボタンの列を下端に置く（卓の人物のシートのまとめ）。
+   * 長い本文はエディターの中でスクロールする。
+   */
+  fill?: boolean;
+  /** 入力欄にフォーカスが入った・外れたとき */
+  onFocusChange?: (focused: boolean) => void;
+  /** 本文の領域の右下に固定して重ねる表示（保存の状態）。本文が隠れないよう、下に余白を取る。 */
+  corner?: ReactNode;
 };
 
 const externalValue = Annotation.define<boolean>();
@@ -42,17 +55,22 @@ export function NoteEditor({
   highlights,
   readOnly = false,
   autoFocus = false,
-  placeholder = "Markdown でメモを書く",
+  placeholder = "Write a note in Markdown",
   minHeight = "160px",
+  fill = false,
+  onFocusChange,
+  corner,
 }: NoteEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<EditorInstance | null>(null);
   const changeHandler = useRef(onChange);
+  const focusHandler = useRef(onFocusChange);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     changeHandler.current = onChange;
-  }, [onChange]);
+    focusHandler.current = onFocusChange;
+  }, [onChange, onFocusChange]);
 
   useEffect(() => {
     if (!host.current) {
@@ -69,15 +87,35 @@ export function NoteEditor({
         extensions: [
           markdown({ base: markdownLanguage }),
           history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          keymap.of([
+            {
+              key: "Mod-b",
+              run(target) {
+                formatCommands.bold(target);
+                return true;
+              },
+            },
+            {
+              key: "Mod-i",
+              run(target) {
+                formatCommands.italic(target);
+                return true;
+              },
+            },
+            ...defaultKeymap,
+            ...historyKeymap,
+          ]),
           EditorView.lineWrapping,
           markdownPreview(),
           highlightConfig.of(highlightPlugin(highlights)),
           readOnlyConfig.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
-          appearanceConfig.of(editorTheme(minHeight)),
+          appearanceConfig.of(editorTheme(minHeight, fill)),
           placeholderConfig.of(editorPlaceholder(placeholder)),
-          EditorView.contentAttributes.of({ "aria-label": "Markdown メモ" }),
+          EditorView.contentAttributes.of({ "aria-label": "Markdown note" }),
           EditorView.updateListener.of((update) => {
+            if (update.focusChanged) {
+              focusHandler.current?.(update.view.hasFocus);
+            }
             if (
               update.docChanged &&
               update.transactions.some(
@@ -100,6 +138,10 @@ export function NoteEditor({
     setMounted(true);
     return () => {
       instance.current = null;
+      // フォーカスを持ったまま外されると blur が届かないので、ここで知らせる。
+      if (view.hasFocus) {
+        focusHandler.current?.(false);
+      }
       view.destroy();
     };
     // 初期値だけで作成する。以後の変更は下の Effect が同じ View に反映する。
@@ -166,34 +208,68 @@ export function NoteEditor({
     if (editor) {
       editor.view.dispatch({
         effects: [
-          editor.appearance.reconfigure(editorTheme(minHeight)),
+          editor.appearance.reconfigure(editorTheme(minHeight, fill)),
           editor.placeholder.reconfigure(editorPlaceholder(placeholder)),
         ],
       });
     }
-  }, [minHeight, placeholder]);
+  }, [minHeight, fill, placeholder]);
 
+  const hasCorner = corner !== undefined && corner !== null;
+  // 編集用のエディター（onChange あり）は、読み込み中で一時的に読み取り専用でもボタンの列を出しておく（後から出すと本文がずれる）。
+  const toolbar = onChange && (
+    <EditorToolbar
+      disabled={readOnly}
+      onCommand={(command) => {
+        const view = instance.current?.view;
+        if (view) {
+          command(view);
+          view.focus();
+        }
+      }}
+    />
+  );
+  // 通常は装飾ボタンの列と本文を1つの枠に入れ、枠全体を入力欄として見せる（枠線とフォーカスの輪は .note-editor）。
+  // fill は枠なしで親いっぱいに広げ、ボタンの列を下端に置く。
+  // 右下の表示（corner）はどちらでも本文の領域の右下に重ね、ボタンの列にはかけない。
   return (
-    <div style={{ minHeight, position: "relative" }}>
-      {!mounted && (
-        <pre
-          style={{
-            minHeight,
-            margin: 0,
-            padding: "10px 12px",
-            boxSizing: "border-box",
-            whiteSpace: "pre-wrap",
-            overflowWrap: "anywhere",
-            fontFamily: "var(--mantine-font-family)",
-            fontSize: "16px",
-            border: "1px solid var(--mantine-color-default-border)",
-            borderRadius: "var(--mantine-radius-sm)",
-          }}
-        >
-          {readOnly ? value : ""}
-        </pre>
+    <Box
+      className="note-editor"
+      mod={{ "with-corner": hasCorner, fill }}
+      h={fill ? "100%" : undefined}
+      mih={fill ? 0 : undefined}
+    >
+      {toolbar && !fill && (
+        <>
+          {toolbar}
+          <Divider />
+        </>
       )}
-      <div ref={host} style={{ display: mounted ? undefined : "none", minHeight }} />
-    </div>
+      <Box className="note-editor-body" flex={fill ? 1 : undefined}>
+        {!mounted && (
+          <Box
+            component="pre"
+            className="note-editor-fallback"
+            mih={minHeight}
+            flex={fill ? 1 : undefined}
+          >
+            {readOnly ? value : ""}
+          </Box>
+        )}
+        <Box
+          ref={host}
+          display={mounted ? undefined : "none"}
+          mih={minHeight}
+          flex={fill ? 1 : undefined}
+        />
+        {hasCorner && <Box className="note-editor-corner">{corner}</Box>}
+      </Box>
+      {toolbar && fill && (
+        <>
+          <Divider />
+          {toolbar}
+        </>
+      )}
+    </Box>
   );
 }

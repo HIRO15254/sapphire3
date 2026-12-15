@@ -1,4 +1,14 @@
-import { Alert, Button, Checkbox, Paper, Stack, Text, TextInput } from "@mantine/core";
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Group,
+  Paper,
+  Stack,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { action } from "@void/react";
 import { useActionState, useState } from "react";
 import { SubmitButton } from "../SubmitButton";
@@ -9,12 +19,12 @@ import { fromLocalInput, toLocalInput, formatDateTime } from "../../shared/time"
 import type { TrashItem, TrashKind } from "../../shared/types";
 
 const kindLabels = {
-  venue: "店舗",
-  session: "セッション",
-  player: "人物",
-  encounter: "同卓記録",
-  note: "メモ",
-  tag: "人物タグ",
+  venue: "Venue",
+  session: "Session",
+  player: "Player",
+  encounter: "Encounter",
+  note: "Note",
+  tag: "Tag",
 } satisfies { [Kind in TrashKind]: string };
 
 function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) {
@@ -38,7 +48,7 @@ function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) 
         ? (initialEnd ?? null)
         : fromLocalInput(end, timezone);
     if (parsedStart === null || (end && parsedEnd === null)) {
-      return "正しい日時を入力してください。";
+      return "Enter a valid date and time.";
     }
     const changed =
       start !== (initialStart === undefined ? "" : toLocalInput(initialStart, timezone)) ||
@@ -47,7 +57,7 @@ function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) 
     if (
       original.session &&
       parsedEnd === null &&
-      !window.confirm("セッションを進行中として元に戻しますか？")
+      !window.confirm("Restore this session as in progress?")
     ) {
       return null;
     }
@@ -74,12 +84,13 @@ function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) 
       <Stack gap="sm">
         {error && <Alert color="red">{error}</Alert>}
         <Text size="sm">
-          記録した時刻を確認してください。変更しなければ、元の終了・退卓時刻を維持します。
+          Check the recorded times. If you change nothing, the original end and leave times are
+          kept.
         </Text>
         <TextInput
           type="datetime-local"
           name="start"
-          label={original.session ? "開始" : "入卓"}
+          label={original.session ? "Start" : "Join"}
           required
           value={start}
           onChange={(event) => setStart(event.currentTarget.value)}
@@ -87,11 +98,11 @@ function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) 
         <TextInput
           type="datetime-local"
           name="end"
-          label={original.session ? "終了" : "個別退卓"}
+          label={original.session ? "End" : "Leave"}
           description={
             original.session
-              ? "空欄にすると進行中に戻します。"
-              : "空欄はセッション終了に従います。復元だけでは同卓を再開しません。"
+              ? "Leave empty to restore as in progress."
+              : "Leave empty to follow the session end. Restoring alone does not resume the encounter."
           }
           disabled={resume}
           value={end}
@@ -99,21 +110,21 @@ function RestoreForm({ item, timezone }: { item: TrashItem; timezone: string }) 
         />
         {original.encounter && (
           <Text size="sm">
-            親セッション：
+            Session:{" "}
             {original.encounter.sessionEndedAt === null
-              ? "進行中"
-              : `${formatDateTime(original.encounter.sessionEndedAt, timezone)} 終了`}
+              ? "In progress"
+              : `Ended ${formatDateTime(original.encounter.sessionEndedAt, timezone)}`}
           </Text>
         )}
         {original.encounter && original.encounter.sessionEndedAt === null && (
           <Checkbox
             name="resume"
-            label="進行中の卓へ、同卓中として戻す"
+            label="Restore to the table in progress as at table"
             checked={resume}
             onChange={(event) => setResume(event.currentTarget.checked)}
           />
         )}
-        <SubmitButton>この内容で元に戻す</SubmitButton>
+        <SubmitButton fullWidth>Restore with these times</SubmitButton>
       </Stack>
     </form>
   );
@@ -126,24 +137,37 @@ export function TrashRow({ item, timezone }: { item: TrashItem; timezone: string
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
-        <Text fw={600}>
-          {kindLabels[item.kind]}：{item.label}
-        </Text>
-        <Text size="sm" c="dimmed">
-          削除：{formatDateTime(item.deletedAt, timezone)}
-        </Text>
-        {blocked && <Text c="dimmed">先にセッションを元に戻してください</Text>}
+        <div>
+          <Group gap="xs" wrap="nowrap">
+            <Badge variant="default" size="sm" flex="none">
+              {kindLabels[item.kind]}
+            </Badge>
+            <Text fw={600} lineClamp={1}>
+              {item.label}
+            </Text>
+          </Group>
+          <Text size="xs" mt={4}>
+            Deleted {formatDateTime(item.deletedAt, timezone)}
+          </Text>
+        </div>
+        {blocked && <Text size="sm">Restore the session first.</Text>}
         {error && <Alert color="red">{error}</Alert>}
         {item.session || item.encounter ? (
           <>
-            <Button variant="default" disabled={blocked} onClick={() => setOpened(!opened)}>
-              {opened ? "確認を閉じる" : "時刻を確認して元に戻す"}
+            <Button
+              variant="default"
+              size="sm"
+              disabled={blocked}
+              onClick={() => setOpened(!opened)}
+            >
+              {opened ? "Close" : "Review times and restore"}
             </Button>
             {opened && !blocked && <RestoreForm item={item} timezone={timezone} />}
           </>
         ) : (
           <ActionButton
             variant="default"
+            size="sm"
             action={async () => {
               const result = await attempt(() =>
                 action("/trash?restore", {
@@ -153,7 +177,7 @@ export function TrashRow({ item, timezone }: { item: TrashItem; timezone: string
               setError(result.ok ? null : actionErrorMessage(result.error));
             }}
           >
-            元に戻す
+            Restore
           </ActionButton>
         )}
       </Stack>

@@ -10,7 +10,8 @@ export type ServerNote = {
   version: number;
   markdown: string;
   observedAt: number | null;
-  createdAt: number;
+  /** 新規作成のときだけ送る。既存メモの保存には使わない。 */
+  createdAt?: number;
 };
 type Connection = {
   changed: (draft: Draft, warning: string | null) => void;
@@ -154,7 +155,7 @@ export class Autosave {
         await this.options.storage.put(snapshot);
         this.warning = null;
       } catch {
-        this.warning = "端末に保存できません。画面を閉じずに原文をコピーしてください。";
+        this.warning = "Could not save on this device. Copy your text before closing this screen.";
       }
       this.publish();
     });
@@ -166,7 +167,8 @@ export class Autosave {
     try {
       local = await this.options.storage.get(this.draft.ownerId, this.draft.noteId);
     } catch {
-      this.warning = "端末の下書きを読み込めません。画面を閉じる前に原文をコピーしてください。";
+      this.warning =
+        "Could not load the draft on this device. Copy your text before closing this screen.";
     }
     if (this.discarded) {
       return;
@@ -189,14 +191,14 @@ export class Autosave {
         try {
           await this.options.storage.remove(local.ownerId, local.noteId);
         } catch {
-          this.warning = "保存済みの下書きを端末から削除できません。";
+          this.warning = "Could not delete the saved draft from this device.";
         }
       } else if (local.baseVersion !== (server?.version ?? null)) {
         this.draft = {
           ...this.draft,
           status: "review",
           message:
-            "サーバーの版と下書きの基準版が異なります。原文をコピーして最新版を開き直してください。",
+            "The server version differs from the draft's base version. Copy your text, then reopen the latest version.",
         };
         await this.persist();
       } else if (local.status !== "review") {
@@ -252,7 +254,7 @@ export class Autosave {
     this.draft = { ...this.draft, targetState };
     if (targetState === "failed") {
       this.resetRetry();
-      this.draft = { ...this.draft, status: "review", message: "保存先を選び直してください" };
+      this.draft = { ...this.draft, status: "review", message: "Choose where to save this again" };
     }
     this.publish();
     if (this.dirty) {
@@ -301,7 +303,7 @@ export class Autosave {
         status: isVoidActionError(error) ? error.status : 0,
         message: isVoidActionError(error)
           ? error.message
-          : "通信できません。端末の下書きから再開できます。",
+          : "Could not connect. You can resume from the draft on this device.",
       };
     }
     if (this.discarded) {
@@ -318,7 +320,7 @@ export class Autosave {
           try {
             await this.options.storage.remove(sent.ownerId, sent.noteId);
           } catch {
-            this.warning = "保存済みの下書きを端末から削除できません。";
+            this.warning = "Could not delete the saved draft from this device.";
           }
         });
         await this.writes;

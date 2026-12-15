@@ -14,8 +14,12 @@ export default function HomePage({
 }: Props) {
   const [error, setError] = useState<string | null>(null);
   return (
-    <Stack gap="xs">
-      {error && <Alert color="red">{error}</Alert>}
+    <Stack gap="sm">
+      {error && (
+        <Alert color="red" withCloseButton closeButtonLabel="Close" onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
       {current ? (
         <CurrentTable
           key={current.session.id}

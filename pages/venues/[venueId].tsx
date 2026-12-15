@@ -1,9 +1,14 @@
-import { Alert, Button, Group, NavLink, Stack, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Alert, Button, Divider, Stack, Text, TextInput } from "@mantine/core";
 import { action, Link, useRouter, useShared } from "@void/react";
-import { useActionState } from "react";
+import { IconEdit, IconPencil } from "@tabler/icons-react";
+import { useActionState, useState } from "react";
 import { routeUrl } from "void/routes";
 import { DeleteButton } from "../../src/components/DeleteButton";
 import { MoreLink } from "../../src/components/MoreLink";
+import { PageHeader } from "../../src/components/PageHeader";
+import { RowLink, RowList } from "../../src/components/RowList";
+import { Section } from "../../src/components/Section";
+import { Sheet } from "../../src/components/Sheet";
 import { SubmitButton } from "../../src/components/SubmitButton";
 import { actionErrorMessage } from "../../src/lib/action-error";
 import { attempt } from "../../src/lib/attempt";
@@ -18,6 +23,7 @@ export default function VenuePage(props: Props) {
 function VenueDetailPage({ venue, notes }: Props) {
   const { timezone } = useShared();
   const router = useRouter();
+  const [editing, setEditing] = useState(false);
   const [state, submit] = useActionState(
     async (_previous: { error: string | null; name: string }, data: FormData) => {
       const name = formString(data, "name");
@@ -27,70 +33,97 @@ function VenueDetailPage({ venue, notes }: Props) {
           data: { expectedVersion: venue.version, name },
         }),
       );
-      return result.ok ? { error: null, name } : { error: actionErrorMessage(result.error), name };
+      if (!result.ok) {
+        return { error: actionErrorMessage(result.error), name };
+      }
+      setEditing(false);
+      return { error: null, name };
     },
     { error: null, name: venue.name },
   );
 
   return (
-    <Stack gap="md">
-      <Group justify="space-between">
-        <Title order={2}>{venue.name}</Title>
-        <DeleteButton
-          kind="venue"
-          id={venue.id}
-          version={venue.version}
-          onDeleted={async () => {
-            await router.visit("/venues", { resolveOn: "data" });
-          }}
-        />
-      </Group>
-      <form action={submit}>
-        <Stack gap="xs">
-          {state.error && <Alert color="red">{state.error}</Alert>}
-          <Group align="flex-end" wrap="nowrap">
-            <TextInput
-              name="name"
-              label="店舗名"
-              defaultValue={state.name}
-              required
-              maxLength={100}
-              flex={1}
-            />
-            <SubmitButton>変更</SubmitButton>
-          </Group>
-        </Stack>
-      </form>
-      <Title order={3}>店舗メモ</Title>
-      <Button
-        component={Link}
-        href={routeUrl("/notes/new", { query: { kind: "venue", targetId: venue.id } })}
-      >
-        メモを書く
-      </Button>
-      {notes.items.length === 0 ? (
-        <Text c="dimmed">店舗メモはありません。</Text>
-      ) : (
-        notes.items.map((note) => (
-          <NavLink
-            key={note.id}
+    <Stack gap="lg">
+      <PageHeader title={venue.name} back={routeUrl("/venues")}>
+        <ActionIcon
+          variant="default"
+          size="input-md"
+          aria-label="Edit venue"
+          onClick={() => setEditing(true)}
+        >
+          <IconPencil size={18} />
+        </ActionIcon>
+      </PageHeader>
+
+      <Section
+        title="Venue note"
+        action={
+          <Button
             component={Link}
-            href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
-            label={note.excerpt || "本文なし"}
-            description={`更新 ${formatDateTime(note.updatedAt, timezone)}・作成 ${formatDateTime(note.createdAt, timezone)}`}
-          />
-        ))
-      )}
-      <MoreLink
-        href={
-          notes.nextCursor
-            ? routeUrl("/venues/[venueId]", {
-                params: { venueId: venue.id },
-                query: { cursor: notes.nextCursor },
-              })
-            : null
+            href={routeUrl("/notes/new", { query: { kind: "venue", targetId: venue.id } })}
+            size="sm"
+            leftSection={<IconEdit size={16} />}
+          >
+            Write a note
+          </Button>
         }
-      />
+      >
+        {notes.items.length === 0 ? (
+          <Text size="sm">No venue notes yet.</Text>
+        ) : (
+          <RowList>
+            {notes.items.map((note) => (
+              <RowLink
+                key={note.id}
+                href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
+                label={note.excerpt || "No content"}
+                description={`Updated ${formatDateTime(note.updatedAt, timezone)} · Created ${formatDateTime(note.createdAt, timezone)}`}
+              />
+            ))}
+          </RowList>
+        )}
+        <MoreLink
+          href={
+            notes.nextCursor
+              ? routeUrl("/venues/[venueId]", {
+                  params: { venueId: venue.id },
+                  query: { cursor: notes.nextCursor },
+                })
+              : null
+          }
+        />
+      </Section>
+
+      <Sheet opened={editing} onClose={() => setEditing(false)} title="Edit venue">
+        <Stack gap="md">
+          <form action={submit}>
+            <Stack gap="md">
+              {state.error && <Alert color="red">{state.error}</Alert>}
+              <TextInput
+                name="name"
+                label="Venue name"
+                placeholder="Venue name"
+                defaultValue={state.name}
+                required
+                maxLength={100}
+              />
+              <SubmitButton fullWidth>Rename</SubmitButton>
+            </Stack>
+          </form>
+          <Divider />
+          <DeleteButton
+            kind="venue"
+            id={venue.id}
+            version={venue.version}
+            fullWidth
+            onDeleted={async () => {
+              await router.visit("/venues", { resolveOn: "data" });
+            }}
+          >
+            Delete this venue
+          </DeleteButton>
+        </Stack>
+      </Sheet>
     </Stack>
   );
 }

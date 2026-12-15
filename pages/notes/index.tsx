@@ -1,12 +1,28 @@
-import { Alert, Anchor, Button, Group, Paper, Stack, Text, TextInput, Title } from "@mantine/core";
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  EmptyState,
+  Group,
+  Paper,
+  Stack,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { Link, useShared } from "@void/react";
+import { IconNotebook } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { routeUrl } from "void/routes";
 import { MoreLink } from "../../src/components/MoreLink";
+import { PageHeader } from "../../src/components/PageHeader";
+import { RowLink, RowList } from "../../src/components/RowList";
+import { Section } from "../../src/components/Section";
 import { NoteComposer } from "../../src/components/notes/NoteComposer";
 import { discardAutosave } from "../../src/components/notes/autosave";
 import { drafts } from "../../src/lib/drafts";
 import type { Draft } from "../../src/lib/drafts";
+import { noteKindLabels } from "../../src/lib/labels";
 import { formatDateTime } from "../../src/shared/time";
 import type { Props } from "./index.server";
 
@@ -26,119 +42,155 @@ export default function NotesPage({ ownerId, notes }: Props) {
       })
       .catch(() => {
         if (active) {
-          setError("端末の下書きを読み込めません。");
+          setError("Couldn't load the drafts on this device.");
         }
       });
     return () => {
       active = false;
     };
   }, [ownerId]);
+  const own = local.filter((draft) => draft.ownerId === ownerId);
   return (
-    <Stack>
-      <Title order={2}>メモ</Title>
+    <Stack gap="lg">
+      <PageHeader title="Notes" back={routeUrl("/settings")} />
       {error && <Alert color="red">{error}</Alert>}
-      {local.length > 0 && <Title order={3}>この端末の下書き</Title>}
-      {local
-        .filter((draft) => draft.ownerId === ownerId)
-        .map((draft) => (
-          <Paper key={draft.noteId} withBorder p="sm">
-            <Stack gap="xs">
-              <Text fw={600}>{draft.targetLabel}</Text>
-              <Text size="xs">
-                {draft.status === "review" || draft.targetState === "failed"
-                  ? "要確認"
-                  : "端末にのみ保存"}
-              </Text>
-              <Text lineClamp={2}>{draft.markdown || "（本文なし）"}</Text>
-              {draft.message && (
-                <Text size="sm" c="orange">
-                  {draft.message}
-                </Text>
-              )}
-              <Group>
-                <Button variant="light" onClick={() => setOpened(draft.noteId)}>
-                  開いて続きを書く
-                </Button>
-                <Button
-                  variant="subtle"
-                  color="red"
-                  onClick={() => {
-                    void (async () => {
-                      if (
-                        !window.confirm(
-                          "この端末の下書きを破棄しますか？未送信の原文は失われます。",
-                        )
-                      ) {
-                        return;
-                      }
-                      try {
-                        await discardAutosave(ownerId, draft.noteId, drafts);
-                        setLocal((items) => items.filter((item) => item.noteId !== draft.noteId));
-                      } catch {
-                        setError("下書きを破棄できませんでした。");
-                      }
-                    })();
-                  }}
-                >
-                  破棄
-                </Button>
-              </Group>
-              {opened === draft.noteId &&
-                (draft.baseVersion !== null ? (
-                  <Anchor
-                    component={Link}
-                    href={routeUrl("/notes/[noteId]", { params: { noteId: draft.noteId } })}
-                  >
-                    サーバーの最新版と下書きを開く
-                  </Anchor>
-                ) : (
-                  <NoteComposer
-                    ownerId={ownerId}
-                    noteId={draft.noteId}
-                    note={null}
-                    target={draft.target}
-                    targetLabel={draft.targetLabel}
-                    targetState="ready"
-                    sessionId={draft.sessionId}
-                    timezone={timezone}
-                    highlights={[]}
-                  />
-                ))}
-              {draft.status === "review" && draft.target.kind === "observation" && (
-                <form action={routeUrl("/notes/new")} method="get">
-                  <Stack gap="xs">
-                    <input type="hidden" name="kind" value="observation" />
-                    <input type="hidden" name="noteId" value={draft.noteId} />
-                    <input type="hidden" name="repair" value="1" />
-                    <TextInput name="targetId" label="保存先の人物ID" required />
-                    <Button type="submit" variant="default">
-                      人物を確認して選び直す
+      {own.length > 0 && (
+        <Section title="Drafts on this device">
+          {own.map((draft) => {
+            const review = draft.status === "review" || draft.targetState === "failed";
+            return (
+              <Paper key={draft.noteId} withBorder p="md">
+                <Stack gap="sm">
+                  <Group justify="space-between" wrap="nowrap" gap="sm">
+                    <Text fw={600} lineClamp={1}>
+                      {draft.targetLabel}
+                    </Text>
+                    <Badge variant="dot" color={review ? "red" : "yellow"} size="sm" flex="none">
+                      {review ? "Needs review" : "Saved on this device only"}
+                    </Badge>
+                  </Group>
+                  <Text size="sm" lineClamp={2}>
+                    {draft.markdown || "No content"}
+                  </Text>
+                  {draft.message && <Alert color="yellow">{draft.message}</Alert>}
+                  <Group gap="sm">
+                    <Button variant="default" size="sm" onClick={() => setOpened(draft.noteId)}>
+                      Continue writing
                     </Button>
-                  </Stack>
-                </form>
-              )}
-            </Stack>
-          </Paper>
-        ))}
-      <Title order={3}>保存されたメモ</Title>
-      {notes.items.length === 0 && <Text c="dimmed">保存されたメモはありません。</Text>}
-      {notes.items.map((note) => (
-        <Paper key={note.id} withBorder p="sm">
-          <Anchor
-            component={Link}
-            href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
-          >
-            {note.targetLabel}
-          </Anchor>
-          <Text lineClamp={3}>{note.excerpt || "（本文なし）"}</Text>
-          <Text size="xs" c="dimmed">
-            更新 {formatDateTime(note.updatedAt, timezone)}
-          </Text>
-        </Paper>
-      ))}
-      <MoreLink
-        href={notes.nextCursor ? routeUrl("/notes", { query: { cursor: notes.nextCursor } }) : null}
-      />
+                    <Button
+                      variant="default"
+                      size="sm"
+                      c="red"
+                      onClick={() => {
+                        void (async () => {
+                          if (
+                            !window.confirm(
+                              "Discard this draft from this device? Text that hasn't been sent will be lost.",
+                            )
+                          ) {
+                            return;
+                          }
+                          try {
+                            await discardAutosave(ownerId, draft.noteId, drafts);
+                            setLocal((items) =>
+                              items.filter((item) => item.noteId !== draft.noteId),
+                            );
+                          } catch {
+                            setError("Couldn't discard the draft.");
+                          }
+                        })();
+                      }}
+                    >
+                      Discard
+                    </Button>
+                  </Group>
+                  {opened === draft.noteId &&
+                    (draft.baseVersion !== null ? (
+                      <Anchor
+                        component={Link}
+                        href={routeUrl("/notes/[noteId]", { params: { noteId: draft.noteId } })}
+                      >
+                        Open the latest server version and draft
+                      </Anchor>
+                    ) : (
+                      <NoteComposer
+                        ownerId={ownerId}
+                        noteId={draft.noteId}
+                        note={null}
+                        target={draft.target}
+                        targetLabel={draft.targetLabel}
+                        targetState="ready"
+                        sessionId={draft.sessionId}
+                        timezone={timezone}
+                        highlights={[]}
+                      />
+                    ))}
+                  {draft.status === "review" && draft.target.kind === "observation" && (
+                    <form action={routeUrl("/notes/new")} method="get">
+                      <Stack gap="sm">
+                        <input type="hidden" name="kind" value="observation" />
+                        <input type="hidden" name="noteId" value={draft.noteId} />
+                        <input type="hidden" name="repair" value="1" />
+                        <TextInput
+                          name="targetId"
+                          label="Player ID to save to"
+                          description="The ID at the end of the player page URL"
+                          placeholder="Player ID"
+                          required
+                        />
+                        <Button type="submit" variant="default">
+                          Check the player and choose again
+                        </Button>
+                      </Stack>
+                    </form>
+                  )}
+                </Stack>
+              </Paper>
+            );
+          })}
+        </Section>
+      )}
+      <Section title="Saved notes">
+        {notes.items.length === 0 ? (
+          <EmptyState
+            icon={<IconNotebook />}
+            title="No saved notes"
+            description="Notes you write from a player, venue, or session page appear here."
+          />
+        ) : (
+          <RowList>
+            {notes.items.map((note) => (
+              <RowLink
+                key={note.id}
+                href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
+                label={
+                  <Group component="span" gap="xs" wrap="nowrap">
+                    <Text component="span" inherit lineClamp={1}>
+                      {note.targetLabel}
+                    </Text>
+                    <Badge variant="default" size="sm" flex="none">
+                      {noteKindLabels[note.target.kind]}
+                    </Badge>
+                  </Group>
+                }
+                description={
+                  <>
+                    <Text component="span" display="block" size="sm" lineClamp={2}>
+                      {note.excerpt || "No content"}
+                    </Text>
+                    Updated {formatDateTime(note.updatedAt, timezone)}
+                  </>
+                }
+              />
+            ))}
+          </RowList>
+        )}
+        <MoreLink
+          href={
+            notes.nextCursor ? routeUrl("/notes", { query: { cursor: notes.nextCursor } }) : null
+          }
+        />
+      </Section>
     </Stack>
   );
 }

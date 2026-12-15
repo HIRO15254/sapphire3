@@ -1,9 +1,11 @@
-import { Alert, Button, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Stack, Text } from "@mantine/core";
 import { useShared } from "@void/react";
 import { useEffect, useState } from "react";
 import { NoteComposer } from "../../src/components/notes/NoteComposer";
+import { PageHeader } from "../../src/components/PageHeader";
 import { repairAutosaveTarget } from "../../src/components/notes/autosave";
 import { drafts } from "../../src/lib/drafts";
+import { noteTargetUrl } from "../../src/lib/note-target";
 import { newId } from "../../src/shared/ids";
 import type { Props } from "./new.server";
 
@@ -22,12 +24,14 @@ export default function NewNotePage(props: Props) {
     return () => window.cancelAnimationFrame(frame);
   }, []);
   return (
-    <Stack>
-      <Title order={2}>メモを書く</Title>
+    <Stack gap="md">
+      <PageHeader title="Write a note" back={noteTargetUrl(props.target)} />
       {error && <Alert color="red">{error}</Alert>}
       {repair ? (
         <>
-          <Text>保存先を「{props.targetLabel}」に変更します。同卓記録との関連は外します。</Text>
+          <Text size="sm">
+            {`Move this note to "${props.targetLabel}". It will no longer be linked to an encounter.`}
+          </Text>
           <Button
             onClick={() => {
               void (async () => {
@@ -37,7 +41,7 @@ export default function NewNotePage(props: Props) {
                 try {
                   const draft = await drafts.get(props.ownerId, noteId);
                   if (!draft) {
-                    setError("この本人の下書きが見つかりません。");
+                    setError("Couldn't find this draft.");
                     return;
                   }
                   await repairAutosaveTarget(
@@ -48,12 +52,12 @@ export default function NewNotePage(props: Props) {
                   );
                   setRepair(false);
                 } catch {
-                  setError("下書きの保存先を変更できませんでした。原文はそのまま残っています。");
+                  setError("Couldn't change where the draft is saved. Your text is unchanged.");
                 }
               })();
             }}
           >
-            この人物を保存先にする
+            Save to this player
           </Button>
         </>
       ) : noteId ? (
@@ -69,7 +73,7 @@ export default function NewNotePage(props: Props) {
           autoFocus
         />
       ) : (
-        <Text>入力欄を準備しています…</Text>
+        <Text size="sm">Preparing the editor…</Text>
       )}
     </Stack>
   );
