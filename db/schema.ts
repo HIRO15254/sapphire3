@@ -51,6 +51,10 @@ export const playSessions = sqliteTable(
       .notNull()
       .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
     endedAt: integer("ended_at"),
+    // 卓の席数。セッションの途中でも変えられる
+    seatCount: integer("seat_count").notNull().default(9),
+    // 自分の席。NULL は未設定
+    selfSeat: integer("self_seat"),
     version: version(),
     deletedAt: deletedAt(),
   },
@@ -98,6 +102,8 @@ export const encounters = sqliteTable(
     // 個別に退卓したときだけ記録。未指定ならセッション終了に従う
     leftAt: integer("left_at"),
     clue: text("clue"),
+    // 席番号。NULL は未設定（履歴から追加した区間など）
+    seat: integer("seat"),
     version: version(),
     deletedAt: deletedAt(),
   },
