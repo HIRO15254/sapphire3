@@ -24,6 +24,10 @@ const restrictedMantineHooks = [
 ];
 
 export default defineConfig({
+  server: {
+    // スマホからの確認用。Tailscale Serve（https://<端末名>.<tailnet>.ts.net）経由の Host を通す。
+    allowedHosts: [".ts.net"],
+  },
   fmt: {
     // 設計資料・比較デモ・生成物は整形の対象外。
     ignorePatterns: ["docs/**", "playground/**", "db/migrations/**"],
