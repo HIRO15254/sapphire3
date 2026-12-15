@@ -27,7 +27,7 @@ export const loader = defineHandler(async (c) => {
   return getSettings(ownerId, scopeOf(c.req.query("scope")));
 });
 
-export const head = defineHead(() => ({ title: "設定" }));
+export const head = defineHead(() => ({ title: "Settings" }));
 
 export const actions = {
   setTimezone: defineHandler.withValidator({ body: setTimezoneSchema })(async (c, { body }) => {

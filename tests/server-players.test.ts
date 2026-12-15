@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createNote } from "../src/server/notes";
 import {
   createPlayer,
+  createTagForPlayer,
   getPlayerDetail,
   listPlayers,
   renamePlayer,
@@ -24,7 +25,12 @@ describe("人物とタグ", () => {
       INSERT INTO players(owner_id,id,name) SELECT ?,printf('p%03d',i),NULL FROM seq`,
       owner,
     );
-    await createTag(owner, { id: "tag", name: "候補", category: null, color: "blue" });
+    await createTag(owner, {
+      id: "tag",
+      name: "候補",
+      category: null,
+      color: "blue",
+    });
     await t.query(
       "INSERT INTO taggings(owner_id,player_id,tag_id) SELECT owner_id,id,'tag' FROM players WHERE owner_id=?",
       owner,
@@ -129,9 +135,19 @@ describe("人物とタグ", () => {
   it("タグの作成・更新で関係を保持し、付与と解除は同じ指定を繰り返せる", async () => {
     const owner = await t.newOwner();
     await createPlayer(owner, { id: "p", name: null });
-    await createTag(owner, { id: "t1", name: "同名", category: null, color: "red" });
+    await createTag(owner, {
+      id: "t1",
+      name: "同名",
+      category: null,
+      color: "red",
+    });
     // 名前は一意ではない。同じ名前でも別IDの定義を保持する。
-    await createTag(owner, { id: "t2", name: "同名", category: null, color: "blue" });
+    await createTag(owner, {
+      id: "t2",
+      name: "同名",
+      category: null,
+      color: "blue",
+    });
     await setTag(owner, "p", { tagId: "t1", attached: true });
     await setTag(owner, "p", { tagId: "t1", attached: true });
     await updateTag(owner, {
@@ -153,6 +169,36 @@ describe("人物とタグ", () => {
     await setTag(owner, "p", { tagId: "t1", attached: false });
     await setTag(owner, "p", { tagId: "t1", attached: false });
     expect((await getPlayerDetail(owner, "p", options)).tagIds).toEqual([]);
+  });
+  it("タグを作ってそのまま付け、人物がいなければタグも作らない", async () => {
+    const owner = await t.newOwner();
+    const other = await t.newOwner();
+    await createPlayer(owner, { id: "p", name: null });
+    const input = {
+      id: "new",
+      name: "新規",
+      category: null,
+      color: "teal",
+    } as const;
+    await createTagForPlayer(owner, { ...input, playerId: "p" });
+    const detail = await getPlayerDetail(owner, "p", options);
+    expect(detail.tagIds).toEqual(["new"]);
+    expect(detail.tags.find((row) => row.id === "new")).toMatchObject({
+      name: "新規",
+      color: "teal",
+    });
+    // 応答が不明なときの再送は、二重に作らず競合にする。
+    await expect(createTagForPlayer(owner, { ...input, playerId: "p" })).rejects.toMatchObject({
+      status: 409,
+    });
+    // 他人の人物・存在しない人物には付けられず、タグだけが残ることもない。
+    await expect(
+      createTagForPlayer(other, { ...input, id: "orphan", playerId: "p" }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      createTagForPlayer(owner, { ...input, id: "orphan", playerId: "missing" }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await t.query("SELECT id FROM tags WHERE id='orphan'")).toEqual([]);
   });
   it("改名は同名人物を統合せず、観測とまとめを分け、他人のIDは404にする", async () => {
     const owner = await t.newOwner();
@@ -185,7 +231,12 @@ describe("人物とタグ", () => {
     await expect(
       renamePlayer(other, "p", { expectedVersion: 2, name: null }),
     ).rejects.toMatchObject({ status: 404 });
-    await createTag(other, { id: "otherTag", name: "別人のタグ", category: null, color: "red" });
+    await createTag(other, {
+      id: "otherTag",
+      name: "別人のタグ",
+      category: null,
+      color: "red",
+    });
     await expect(setTag(owner, "p", { tagId: "otherTag", attached: true })).rejects.toMatchObject({
       status: 404,
     });

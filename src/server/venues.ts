@@ -34,7 +34,7 @@ export async function getVenueDetail(
         .object({ time: z.number(), id: z.string() })
         .parse(JSON.parse(decodeURIComponent(atob(cursor))));
     } catch {
-      conflict("一覧の続きが不正です");
+      conflict("Invalid list cursor");
     }
   }
   const rows = await all<{
@@ -89,7 +89,7 @@ export async function createVenue(
     );
   } catch (error) {
     if (violationOf(error) === "unique") {
-      conflict("同じIDの店舗が既に登録されています");
+      conflict("A venue with the same ID already exists");
     }
     throw error;
   }

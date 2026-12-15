@@ -7,20 +7,20 @@ import { TIMEZONES } from "./time";
 const id = z.string().min(1).max(64);
 const version = z.number().int().positive();
 const ms = z.number().int().nonnegative();
-const name = z
-  .string()
-  .trim()
-  .min(1, "名前を入力してください")
-  .max(100, "100文字以内で入力してください");
+const name = z.string().trim().min(1, "Enter a name").max(100, "Use 100 characters or fewer");
 /** 空文字は未設定（null）として扱う */
 const clue = z
   .string()
   .trim()
-  .max(200, "200文字以内で入力してください")
+  .max(200, "Use 200 characters or fewer")
   .nullish()
   .transform((value) => value || null);
+/** 1卓の席数の上限・下限。席数はセッションごとに決め、途中でも変えられる。 */
+export const SEAT_COUNT_MIN = 2;
+export const SEAT_COUNT_MAX = 10;
+const seat = z.number().int().min(1).max(SEAT_COUNT_MAX);
 
-/** 入卓・追加の相手。新規人物の name: null は仮登録。 */
+/** 入卓・追加の相手。新規人物の name: null は Anonymous。 */
 export const playerRefSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("existing"), id }),
   z.object({ kind: z.literal("new"), id, name: name.nullable() }),
@@ -36,8 +36,25 @@ export const joinSchema = z.object({
   encounterId: id,
   player: playerRefSchema,
   clue,
+  /** 座る席。null は未設定 */
+  seat: seat.nullish(),
 });
 export const leaveSchema = z.object({ sessionId: id, encounterId: id, expectedVersion: version });
+/** 席を移る。今の区間を閉じ、同じ時刻から新しい席の区間（newEncounterId）を始める。席が未設定だった区間は、そのまま席を決める。 */
+export const moveSeatSchema = z.object({
+  sessionId: id,
+  encounterId: id,
+  expectedVersion: version,
+  newEncounterId: id,
+  seat,
+});
+/** 卓の席数と自分の席。変えない側は今の値を送る。 */
+export const setSeatsSchema = z.object({
+  sessionId: id,
+  expectedVersion: version,
+  seatCount: z.number().int().min(SEAT_COUNT_MIN).max(SEAT_COUNT_MAX),
+  selfSeat: seat.nullable(),
+});
 export const finishSchema = z.object({
   sessionId: id,
   expectedVersion: version,
@@ -54,6 +71,7 @@ export const addEncounterSchema = z.object({
   joinedAt: ms,
   leftAt: ms.nullable(),
   clue,
+  seat: seat.nullish(),
 });
 export const correctSessionSchema = z.object({
   expectedVersion: version,
@@ -70,6 +88,8 @@ export const correctEncounterSchema = z.object({
   joinedAt: ms,
   leftAt: ms.nullable(),
   clue,
+  /** 省略すると席を消してしまうので、変えないときも今の値を送る */
+  seat: seat.nullable(),
   /** 別のセッションへ移すときだけ指定 */
   destination: z.object({ sessionId: id, version }).nullish(),
 });
@@ -99,15 +119,11 @@ export const TAG_COLORS = [
 ] as const;
 
 const tagFields = {
-  name: z
-    .string()
-    .trim()
-    .min(1, "タグ名を入力してください")
-    .max(30, "30文字以内で入力してください"),
+  name: z.string().trim().min(1, "Enter a tag name").max(30, "Use 30 characters or fewer"),
   category: z
     .string()
     .trim()
-    .max(30, "30文字以内で入力してください")
+    .max(30, "Use 30 characters or fewer")
     .nullish()
     .transform((value) => value || null),
   color: z.enum(TAG_COLORS),
@@ -115,8 +131,12 @@ const tagFields = {
 export const createTagSchema = z.object({ id, ...tagFields });
 export const updateTagSchema = z.object({ tagId: id, expectedVersion: version, ...tagFields });
 export const setTagSchema = z.object({ tagId: id, attached: z.boolean() });
+/** ホームから同卓中の人物の名前を変える（人物詳細の rename と同じ処理）。 */
+export const renameTablePlayerSchema = renamePlayerSchema.extend({ playerId: id });
 /** ホームから同卓中の人物のタグを付け外しする（人物詳細の setTag と同じ処理）。 */
 export const setTableTagSchema = setTagSchema.extend({ playerId: id });
+/** ホームのタグ入力欄から、新しいタグを作ってそのまま同卓中の人物に付ける。 */
+export const createTableTagSchema = createTagSchema.extend({ playerId: id });
 
 // メモ -----------------------------------------------------------------------
 
@@ -129,10 +149,10 @@ export const noteTargetSchema = z
     encounterId: id.nullish(),
   })
   .refine((target) => target.kind === "observation" || !target.encounterId, {
-    message: "同卓記録は観測だけに紐づけられます",
+    message: "Only observations can be linked to an encounter",
   });
 
-const markdown = z.string().max(NOTE_MAX_LENGTH, "本文が長すぎます");
+const markdown = z.string().max(NOTE_MAX_LENGTH, "The note is too long");
 
 export const createNoteSchema = z.object({
   id,
@@ -162,16 +182,13 @@ export const setTimezoneSchema = z.object({ timezone: z.enum(TIMEZONES) });
 
 const cssColor = z
   .string()
-  .regex(/^#[0-9a-fA-F]{6}$/, "色は #rrggbb で指定してください")
+  .regex(/^#[0-9a-fA-F]{6}$/, "Use the #rrggbb format for colors")
   .nullable();
 
 export const highlightRuleSchema = z
   .object({
     id,
-    pattern: z
-      .string()
-      .min(1, "パターンを入力してください")
-      .max(200, "200文字以内で入力してください"),
+    pattern: z.string().min(1, "Enter a pattern").max(200, "Use 200 characters or fewer"),
     mode: z.enum(["literal", "regex"]),
     caseSensitive: z.boolean(),
     enabled: z.boolean(),

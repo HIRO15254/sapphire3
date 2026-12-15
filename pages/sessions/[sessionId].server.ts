@@ -20,7 +20,7 @@ export const loader = defineHandler(async (c) => {
   return getSessionDetail(ownerId, paramOf(c, "sessionId"), timezoneOf(c));
 });
 
-export const head = defineHead(() => ({ title: "セッション" }));
+export const head = defineHead(() => ({ title: "Session" }));
 
 export const actions = {
   addEncounter: defineHandler.withValidator({ body: addEncounterSchema })(async (c, { body }) => {

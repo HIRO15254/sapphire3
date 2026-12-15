@@ -21,15 +21,15 @@ export function highlightRuleError(
   rule: Pick<HighlightRule, "pattern" | "mode" | "caseSensitive">,
 ): string | null {
   if (rule.pattern.length === 0) {
-    return "パターンを入力してください";
+    return "Enter a pattern";
   }
   const regex = compileHighlightRule(rule);
   if (!regex) {
-    return "正規表現として解釈できません";
+    return "Not a valid regular expression";
   }
   // 空文字に一致するパターンは、どこにも色が付かないうえ探索が終わらない原因になる。
   if (regex.test("")) {
-    return "空の文字列に一致するパターンは使えません";
+    return "Patterns that match an empty string can't be used";
   }
   return null;
 }

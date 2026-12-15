@@ -16,4 +16,4 @@ export const loader = defineHandler(async (c) => {
   });
 });
 
-export const head = defineHead(() => ({ title: "編集履歴" }));
+export const head = defineHead(() => ({ title: "Edit history" }));

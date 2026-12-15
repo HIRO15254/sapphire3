@@ -10,4 +10,4 @@ export const loader = defineHandler(async (c) => {
   return { sessions: await listSessions(ownerId, c.req.query("cursor") ?? null) };
 });
 
-export const head = defineHead(() => ({ title: "履歴" }));
+export const head = defineHead(() => ({ title: "History" }));

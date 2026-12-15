@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { first } from "./d1";
 
 /** 本人の対象がない。本人以外のIDも存在しない場合と同じ扱いにする。 */
-export function notFound(message = "対象が見つかりません"): never {
+export function notFound(message = "Not found"): never {
   throw new HTTPException(404, { message });
 }
 
@@ -12,8 +12,7 @@ export function conflict(message: string): never {
   throw new HTTPException(409, { message });
 }
 
-export const STALE_MESSAGE =
-  "他の画面で更新されています。最新の状態を確認してから、もう一度操作してください";
+export const STALE_MESSAGE = "This was updated elsewhere. Check the latest state and try again.";
 
 /**
  * 更新が0件だったときに呼ぶ。本人の対象がなければ 404、あれば版や状態の競合として 409。

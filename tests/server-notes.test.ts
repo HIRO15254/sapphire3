@@ -249,10 +249,15 @@ describe("メモの保存と原稿保護", () => {
     });
     expect((await getNote(owner, "n1", "UTC")).note.target.encounterId).toBeNull();
   });
-  it("仮登録の改名と人物用ハイライトが観測の作成日時・関係・店舗の原文に影響しない", async () => {
+  it("Anonymous の改名と人物用ハイライトが観測の作成日時・関係・店舗の原文に影響しない", async () => {
     const owner = await setup();
     await createPlayer(owner, { id: "p2", name: "同名" });
-    await createTag(owner, { id: "tag", name: "BTN", category: null, color: "red" });
+    await createTag(owner, {
+      id: "tag",
+      name: "BTN",
+      category: null,
+      color: "red",
+    });
     await setTag(owner, "p1", { tagId: "tag", attached: true });
     await createNote(owner, draft(owner));
     await createNote(owner, draft(owner, "summary", "summary"));

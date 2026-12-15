@@ -35,7 +35,7 @@ export type NoteListItem = {
   id: string;
   version: number;
   target: NoteTarget;
-  /** 人物名（仮登録は手掛かりなど）・店舗名・「店舗名 開始日時」。関連先が削除されていても入る。 */
+  /** 人物名（Anonymous は短い識別表示つき）・店舗名・「店舗名 開始日時」。関連先が削除されていても入る。 */
   targetLabel: string;
   /** 本文の先頭の抜粋 */
   excerpt: string;
@@ -66,7 +66,7 @@ export type SummaryRef = { id: string; version: number; markdown: string };
 export type PlayerListItem = {
   id: string;
   version: number;
-  /** null は仮登録 */
+  /** null は Anonymous */
   name: string | null;
   tagIds: Array<string>;
   /** 直近の同卓。同卓歴がなければ null */
@@ -93,6 +93,8 @@ export type TablePlayer = {
   encounterId: string;
   encounterVersion: number;
   clue: string | null;
+  /** 席番号。null は未設定 */
+  seat: number | null;
   joinedAt: number;
   summary: SummaryRef | null;
   tagIds: Array<string>;
@@ -105,7 +107,17 @@ export type TablePlayer = {
 export type HomeData = {
   /** 未開始は null。同卓者0人でもセッションは続く。 */
   current: {
-    session: { id: string; version: number; venueId: string; venueName: string; startedAt: number };
+    session: {
+      id: string;
+      version: number;
+      venueId: string;
+      venueName: string;
+      startedAt: number;
+      /** 卓の席数 */
+      seatCount: number;
+      /** 自分の席。null は未設定 */
+      selfSeat: number | null;
+    };
     players: Array<TablePlayer>;
   } | null;
   /** 未開始のときの店舗候補（進行中は空） */
@@ -132,6 +144,8 @@ export type EncounterRow = {
   /** 同卓時間。同卓中は asOf まで */
   durationMs: number;
   clue: string | null;
+  /** この区間に座っていた席。null は未設定 */
+  seat: number | null;
   /** この区間に紐づく観測 */
   notes: Array<NoteListItem>;
 };

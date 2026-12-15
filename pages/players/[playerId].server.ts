@@ -1,8 +1,13 @@
 import type { InferProps } from "void";
 import { defineHandler, defineHead } from "void";
 import { ownerForAction, ownerForLoader, paramOf, timezoneOf } from "../../src/server/owner";
-import { getPlayerDetail, renamePlayer, setTag } from "../../src/server/players";
-import { renamePlayerSchema, setTagSchema } from "../../src/shared/schemas";
+import {
+  createTagForPlayer,
+  getPlayerDetail,
+  renamePlayer,
+  setTag,
+} from "../../src/server/players";
+import { createTagSchema, renamePlayerSchema, setTagSchema } from "../../src/shared/schemas";
 
 export type Props = InferProps<typeof loader>;
 
@@ -15,7 +20,7 @@ export const loader = defineHandler(async (c) => {
   });
 });
 
-export const head = defineHead(() => ({ title: "プレイヤー" }));
+export const head = defineHead(() => ({ title: "Player" }));
 
 export const actions = {
   rename: defineHandler.withValidator({ body: renamePlayerSchema })(async (c, { body }) => {
@@ -23,5 +28,8 @@ export const actions = {
   }),
   setTag: defineHandler.withValidator({ body: setTagSchema })(async (c, { body }) => {
     await setTag(ownerForAction(c), paramOf(c, "playerId"), body);
+  }),
+  createTag: defineHandler.withValidator({ body: createTagSchema })(async (c, { body }) => {
+    await createTagForPlayer(ownerForAction(c), { ...body, playerId: paramOf(c, "playerId") });
   }),
 };

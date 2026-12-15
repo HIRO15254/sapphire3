@@ -11,7 +11,7 @@ export const loader = defineHandler(async (c) => {
   return getVenueDetail(ownerId, paramOf(c, "venueId"), c.req.query("cursor") ?? null);
 });
 
-export const head = defineHead(() => ({ title: "店舗" }));
+export const head = defineHead(() => ({ title: "Venue" }));
 
 export const actions = {
   rename: defineHandler.withValidator({ body: renameVenueSchema })(async (c, { body }) => {

@@ -15,7 +15,7 @@ export const loader = defineHandler(async (c) => {
   };
 });
 
-export const head = defineHead(() => ({ title: "メモ" }));
+export const head = defineHead(() => ({ title: "Note" }));
 
 export const actions = {
   // 自動保存は画面を再読込しない。結果は action() の reply.result で受け取る。

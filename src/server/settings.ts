@@ -68,7 +68,7 @@ export async function createTag(
     );
   } catch (error) {
     if (violationOf(error) === "unique") {
-      conflict("同じIDのタグが既に登録されています");
+      conflict("A tag with the same ID already exists");
     }
     throw error;
   }
@@ -111,11 +111,11 @@ export async function saveHighlights(
             JSON.stringify(input.highlights),
           );
     if (changes === 0) {
-      conflict("ハイライト設定が更新されています。最新の状態を確認してください");
+      conflict("Highlight settings were updated elsewhere. Check the latest state.");
     }
   } catch (error) {
     if (violationOf(error) === "unique") {
-      conflict("ハイライト設定が既に保存されています");
+      conflict("Highlight settings are already saved");
     }
     throw error;
   }

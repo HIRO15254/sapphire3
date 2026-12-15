@@ -16,13 +16,13 @@ export const loader = defineHandler(async (c) => {
     encounterId: c.req.query("encounterId") ?? null,
   });
   if (!parsed.success) {
-    return notFound("メモの保存先を指定してください");
+    return notFound("Specify where to save the note");
   }
   const target = parsed.data;
   return { ownerId, target, ...(await getNewNoteContext(ownerId, target, timezoneOf(c))) };
 });
 
-export const head = defineHead(() => ({ title: "メモを書く" }));
+export const head = defineHead(() => ({ title: "Write a note" }));
 
 export const actions = {
   // 自動保存は画面を再読込しない。結果は action() の reply.result で受け取る。

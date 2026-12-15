@@ -11,7 +11,7 @@ export const loader = defineHandler(async (c) => {
   return { trash: await listTrash(ownerId, c.req.query("cursor") ?? null, timezoneOf(c)) };
 });
 
-export const head = defineHead(() => ({ title: "ごみ箱" }));
+export const head = defineHead(() => ({ title: "Trash" }));
 
 export const actions = {
   // 削除は各画面から呼ぶ。通常の action は成功するとこの画面（/trash）へ移動してしまうので、

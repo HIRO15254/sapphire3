@@ -11,7 +11,7 @@ export const loader = defineHandler(async (c) => {
   return { venues: await listVenues(ownerId) };
 });
 
-export const head = defineHead(() => ({ title: "店舗" }));
+export const head = defineHead(() => ({ title: "Venues" }));
 
 export const actions = {
   create: defineHandler.withValidator({ body: createVenueSchema })(async (c, { body }) => {

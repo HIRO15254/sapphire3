@@ -1,6 +1,7 @@
 // サーバー専用。メモと閲覧用の過去版。
 import { z } from "zod";
 import type { createNoteSchema, NoteSaved, saveNoteSchema } from "../shared/schemas";
+import { playerLabel } from "../shared/player-label";
 import { formatDateTime } from "../shared/time";
 import type {
   EncounterChoice,
@@ -36,11 +37,9 @@ type NoteRow = {
   player_name: string | null;
   venue_name: string | null;
   started_at: number | null;
-  clue: string | null;
 };
 const noteSelect = `SELECT n.*, p.name AS player_name, coalesce(v.name, sv.name) AS venue_name,
-  s.started_at, (SELECT e.clue FROM encounters e WHERE e.owner_id=n.owner_id AND e.player_id=n.player_id
-  ORDER BY e.joined_at DESC, e.id DESC LIMIT 1) AS clue
+  s.started_at
   FROM notes n LEFT JOIN players p ON p.owner_id=n.owner_id AND p.id=n.player_id
   LEFT JOIN venues v ON v.owner_id=n.owner_id AND v.id=n.venue_id
   LEFT JOIN play_sessions s ON s.owner_id=n.owner_id AND s.id=n.session_id
@@ -55,7 +54,7 @@ function cursorKey(cursor: string | null): { time: number; id: string } | null {
       .object({ time: z.number(), id: z.string() })
       .parse(JSON.parse(decodeURIComponent(atob(cursor))));
   } catch {
-    return conflict("一覧の続きが不正です");
+    return conflict("Invalid list cursor");
   }
 }
 function detail(row: NoteRow, timezone: string): NoteDetail {
@@ -79,9 +78,9 @@ function detail(row: NoteRow, timezone: string): NoteDetail {
     version: row.version,
     target,
     targetLabel: row.player_id
-      ? (row.player_name ?? row.clue ?? `仮登録 ${row.player_id.slice(0, 8)}`)
+      ? playerLabel(row.player_name, row.player_id)
       : row.venue_id
-        ? (row.venue_name ?? "店舗")
+        ? (row.venue_name ?? "Venue")
         : `${row.venue_name} ${formatDateTime(row.started_at ?? 0, timezone)}`,
     excerpt: row.markdown.slice(0, 80),
     markdown: row.markdown,
@@ -149,17 +148,15 @@ export async function getNewNoteContext(
   const scope = scopeOf(target);
   let label: string;
   if (scope === "player") {
-    const player = await first<{ name: string | null; clue: string | null }>(
-      `SELECT p.name,
-      (SELECT clue FROM encounters WHERE owner_id=?1 AND player_id=p.id ORDER BY joined_at DESC, id DESC LIMIT 1) AS clue
-      FROM players p WHERE p.owner_id=?1 AND p.id=?2 AND p.deleted_at IS NULL`,
+    const player = await first<{ name: string | null }>(
+      "SELECT name FROM players WHERE owner_id=?1 AND id=?2 AND deleted_at IS NULL",
       ownerId,
       target.targetId,
     );
     if (!player) {
-      return notFound("保存先の人物が見つかりません");
+      return notFound("The player to save to was not found");
     }
-    label = player.name ?? player.clue ?? `仮登録 ${target.targetId.slice(0, 8)}`;
+    label = playerLabel(player.name, target.targetId);
     if (
       target.encounterId &&
       !(await first(
@@ -170,7 +167,7 @@ export async function getNewNoteContext(
         target.targetId,
       ))
     ) {
-      notFound("同卓記録が見つかりません");
+      notFound("Encounter not found");
     }
   } else if (scope === "venue") {
     const venue = await first<{ name: string }>(
@@ -245,7 +242,7 @@ export async function getNoteHistory(
         .object({ version: z.number().int().positive() })
         .parse(JSON.parse(decodeURIComponent(atob(options.cursor))));
     } catch {
-      conflict("一覧の続きが不正です");
+      conflict("Invalid list cursor");
     }
   }
   const versions = await all<{ version: number; savedAt: number }>(
@@ -265,7 +262,7 @@ export async function getNoteHistory(
           options.version,
         );
   if (options.version !== null && !selected) {
-    notFound("過去の版が見つかりません");
+    notFound("That version was not found");
   }
   return {
     note: {
@@ -297,12 +294,12 @@ function targetParams(target: NoteTarget) {
 }
 function checkOwner(ownerId: string, expected: string) {
   if (ownerId !== expected) {
-    conflict("下書きの本人とログイン中の本人が異なります");
+    conflict("This draft belongs to a different account than the one signed in");
   }
 }
 function rejectViolation(error: unknown): never {
   if (violationOf(error)) {
-    conflict("保存先またはまとめが競合しています。最新の状態を確認してください");
+    conflict("The save target or summary conflicts with another change. Check the latest state.");
   }
   throw error;
 }
@@ -328,7 +325,7 @@ function confirmedCreate(
   ) {
     return { id: row.id, version: row.version, updatedAt: row.updated_at };
   }
-  return conflict("同じIDのメモが異なる内容で保存されています");
+  return conflict("A note with the same ID is already saved with different content");
 }
 
 export async function createNote(
@@ -360,7 +357,7 @@ export async function createNote(
       input.createdAt,
     );
     if (!row) {
-      return conflict("未来の日時は指定できません");
+      return conflict("The date and time can't be in the future");
     }
     return row;
   } catch (error) {
@@ -398,14 +395,14 @@ export async function saveNote(
       return { id: note.id, version: note.version, updatedAt: note.updatedAt };
     }
     return conflict(
-      "このメモは他の画面で更新されています。原稿は端末に残っています。最新版を確認してください",
+      "This note was updated elsewhere. Your draft is kept on this device. Check the latest version.",
     );
   }
   if (
     note.target.kind !== input.target.kind ||
     (note.target.kind !== "observation" && note.target.targetId !== input.target.targetId)
   ) {
-    conflict("観測以外の保存先は変更できません");
+    conflict("Only observations can change their save target");
   }
   // 削除済みの関連先でも本文は編集できる。関連を変更するときだけ有効な保存先を検証する。
   if (
@@ -415,7 +412,7 @@ export async function saveNote(
     await getNewNoteContext(ownerId, input.target, "UTC");
   }
   if (input.observedAt !== null && input.observedAt > Date.now()) {
-    conflict("未来の観測日時は指定できません");
+    conflict("The observation time can't be in the future");
   }
   try {
     const results = await batch<NoteSaved>([

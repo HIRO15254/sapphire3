@@ -459,7 +459,7 @@ describe("端末の下書きと自動保存", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(autosave.draft.markdown).toBe("コピーして守る原文");
-    expect(warning).toContain("端末に保存できません");
+    expect(warning).toContain("Could not save on this device");
   });
 
   it("一覧では他の本人のキーの本文を読み込まない", async () => {

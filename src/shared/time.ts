@@ -64,11 +64,16 @@ export function formatTime(ms: number, timezone: string): string {
   return `${pad(p.hour)}:${pad(p.minute)}`;
 }
 
-/** 時間量の表示。丸めは合計後に行う（分未満は切り捨て）。例: 2時間30分、20分 */
+/** 時間量の表示。丸めは合計後に行う（分未満は切り捨て）。例: 2h 30m、20m */
 export function formatDuration(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
   const hours = Math.floor(minutes / 60);
-  return hours > 0 ? `${hours}時間${pad(minutes % 60)}分` : `${minutes}分`;
+  return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+/** 時間量の短い表示（時間単位、小数1桁）。狭い場所でアイコンと並べるとき。例: 2.4h、0.3h */
+export function formatHours(ms: number): string {
+  return `${(Math.max(0, ms) / 3_600_000).toFixed(1)}h`;
 }
 
 /** `<input type="datetime-local">` の値（本人のタイムゾーンでの壁時計）。 */

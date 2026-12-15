@@ -10,6 +10,8 @@ import {
   joinTable,
   leaveTable,
   listSessions,
+  moveSeat,
+  setSeats,
   startSession,
 } from "../src/server/sessions";
 import { useTestDb } from "./helpers/db";
@@ -63,7 +65,7 @@ describe("セッションと同卓履歴", () => {
     });
   });
 
-  it("既存・新規・仮登録の入卓と二重入卓の拒否、退卓、終了を記録する", async () => {
+  it("既存・新規・Anonymous の入卓と二重入卓の拒否、退卓、終了を記録する", async () => {
     const id = await owner();
     await player(id);
     await startSession(id, { sessionId: "s", venueId: "v" });
@@ -123,6 +125,7 @@ describe("セッションと同卓履歴", () => {
         joinedAt: p.joinedAt,
         leftAt: null,
         clue: "古い画面",
+        seat: null,
       }),
     ).rejects.toMatchObject({ status: 409 });
     await finishSession(id, { sessionId: "s", expectedVersion: 1 });
@@ -175,6 +178,7 @@ describe("セッションと同卓履歴", () => {
       joinedAt: 19.75 * hour,
       leftAt: null,
       clue: null,
+      seat: null,
     });
     expect((await totals())[0]).toMatchObject({ total_ms: 3 * hour, session_count: 2 });
     await add("s", "d", "D", 19 * hour + 10 * 60_000, 19 * hour + 40 * 60_000);
@@ -194,6 +198,7 @@ describe("セッションと同卓履歴", () => {
       joinedAt: 19 * hour + 10 * 60_000,
       leftAt: 19 * hour + 40 * 60_000,
       clue: null,
+      seat: null,
     });
     expect(
       await all("SELECT id, player_id, version FROM notes WHERE owner_id = ?1 ORDER BY id", id),
@@ -233,6 +238,7 @@ describe("セッションと同卓履歴", () => {
       joinedAt: 2000,
       leftAt: 4000,
       clue: "手掛かり",
+      seat: null,
       destination: { sessionId: "dest", version: 1 },
     });
     expect((await getSessionDetail(id, "s", "UTC")).encounters).toEqual([]);
@@ -367,6 +373,94 @@ describe("セッションと同卓履歴", () => {
     await expect(startSession(id, { sessionId: "new", venueId: "missing" })).rejects.toMatchObject({
       status: 404,
     });
+  });
+
+  it("席を区間ごとに記録し、埋まった席を拒否し、席の移動で区間を分ける", async () => {
+    const id = await owner();
+    await player(id);
+    await startSession(id, { sessionId: "s", venueId: "v" });
+    await setSeats(id, { sessionId: "s", expectedVersion: 1, seatCount: 6, selfSeat: 1 });
+    const join = (encounterId: string, playerId: string, seat: number | null) =>
+      joinTable(id, {
+        sessionId: "s",
+        sessionVersion: 2,
+        encounterId,
+        player: playerId === "p" ? existing : { kind: "new", id: playerId, name: playerId },
+        clue: null,
+        seat,
+      });
+    await join("e", "p", 3);
+    // 埋まった席・自分の席・席数の外には座れない。新規人物だけが残ることもない。
+    for (const seat of [3, 1, 7]) {
+      await expect(join("x", "x", seat)).rejects.toMatchObject({ status: 409 });
+    }
+    await join("eq", "q", 4);
+    await join("er", "r", null);
+    expect(await all("SELECT id FROM players WHERE owner_id = ?1 ORDER BY id", id)).toEqual([
+      { id: "p" },
+      { id: "q" },
+      { id: "r" },
+    ]);
+    // 人が座っている席は、席数から外せず、自分の席にもできない。
+    await expect(
+      setSeats(id, { sessionId: "s", expectedVersion: 2, seatCount: 3, selfSeat: 1 }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      setSeats(id, { sessionId: "s", expectedVersion: 2, seatCount: 6, selfSeat: 4 }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      setSeats(id, { sessionId: "s", expectedVersion: 1, seatCount: 6, selfSeat: null }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const move = (
+      encounterId: string,
+      expectedVersion: number,
+      newEncounterId: string,
+      seat: number,
+    ) => moveSeat(id, { sessionId: "s", encounterId, expectedVersion, newEncounterId, seat });
+    await expect(move("e", 1, "e2", 4)).rejects.toMatchObject({ status: 409 });
+    await expect(move("e", 9, "e2", 5)).rejects.toMatchObject({ status: 409 });
+    await move("e", 1, "e2", 5);
+    type Row = { id: string; seat: number | null; joinedAt: number; leftAt: number | null };
+    const intervals = () =>
+      all<Row>(
+        `SELECT id, seat, joined_at AS joinedAt, left_at AS leftAt FROM encounters
+        WHERE owner_id = ?1 AND player_id = ?2 ORDER BY joined_at, left_at IS NULL, id`,
+        id,
+        "p",
+      );
+    const [before, after] = await intervals();
+    // 3番席の区間が閉じ、同じ時刻から5番席の区間が始まる。
+    expect(before).toMatchObject({ id: "e", seat: 3 });
+    expect(after).toMatchObject({ id: "e2", seat: 5, leftAt: null, joinedAt: before?.leftAt });
+    // 席が未設定の区間は、分けずに席を決める。
+    await move("er", 1, "er2", 2);
+    expect(
+      await all("SELECT id, seat FROM encounters WHERE owner_id = ?1 AND player_id = 'r'", id),
+    ).toEqual([{ id: "er", seat: 2 }]);
+
+    const current = (await getHome(id)).current;
+    expect(current?.session).toMatchObject({ seatCount: 6, selfSeat: 1, version: 2 });
+    expect(
+      current?.players.map((row) => [row.playerId, row.encounterId, row.seat, row.sessionCount]),
+    ).toEqual([
+      ["q", "eq", 4, 1],
+      ["r", "er", 2, 1],
+      ["p", "e2", 5, 1],
+    ]);
+    const detail = await getSessionDetail(id, "s", "UTC");
+    expect(detail.encounters.filter((row) => row.playerId === "p").map((row) => row.seat)).toEqual([
+      3, 5,
+    ]);
+
+    // 退卓した区間を古い画面から移そうとしても、続きの区間を作らない。
+    await leaveTable(id, { sessionId: "s", encounterId: "eq", expectedVersion: 1 });
+    await expect(move("eq", 1, "eq2", 6)).rejects.toMatchObject({ status: 409 });
+    expect(await all("SELECT id FROM encounters WHERE owner_id = ?1 AND id = 'eq2'", id)).toEqual(
+      [],
+    );
+    // 空いた席には別の人が座れる。
+    await join("es", "s2", 4);
   });
 
   it("開始が同時刻でもページ間で重複や取りこぼしがない", async () => {

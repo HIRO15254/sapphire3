@@ -17,7 +17,7 @@ function client(): D1Client {
   const source: typeof db & { readonly $client?: unknown } = db;
   const candidate = source.$client;
   if (!isD1Client(candidate)) {
-    throw new Error("void/db から D1 クライアントを取得できません");
+    throw new Error("Could not get the D1 client from void/db");
   }
   return candidate;
 }

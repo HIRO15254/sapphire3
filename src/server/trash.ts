@@ -42,26 +42,26 @@ export async function listTrash(
         .object({ time: z.number(), kind: z.string(), id: z.string() })
         .parse(JSON.parse(decodeURIComponent(atob(cursor))));
     } catch {
-      conflict("一覧の続きを取得できません。一覧を開き直してください");
+      conflict("Couldn't load more of the list. Reopen the list.");
     }
   }
   const rows = await all<TrashRow>(
     `WITH basic AS (
     SELECT 'venue' AS kind, id, version, name AS label, deleted_at AS deletedAt, NULL AS start, NULL AS end,
       NULL AS sessionId, NULL AS sessionEndedAt, 0 AS sessionDeleted, NULL AS excerpt FROM venues WHERE owner_id = ?1 AND deleted_at IS NOT NULL
-    UNION ALL SELECT 'player', p.id, p.version, coalesce(p.name, (SELECT e.clue FROM encounters e WHERE e.owner_id = p.owner_id AND e.player_id = p.id AND e.clue IS NOT NULL ORDER BY e.joined_at DESC, e.id DESC LIMIT 1), '仮登録'), p.deleted_at,
+    UNION ALL SELECT 'player', p.id, p.version, coalesce(p.name, 'Anonymous · ' || substr(p.id, 1, 6)), p.deleted_at,
       NULL, NULL, NULL, NULL, 0, NULL FROM players p WHERE p.owner_id = ?1 AND p.deleted_at IS NOT NULL
     UNION ALL SELECT 'tag', id, version, name, deleted_at, NULL, NULL, NULL, NULL, 0, NULL FROM tags WHERE owner_id = ?1 AND deleted_at IS NOT NULL
     ), timed(kind, id, version, label, deletedAt, start, end, sessionId, sessionEndedAt, sessionDeleted, excerpt) AS (
     SELECT 'session', s.id, s.version, v.name, s.deleted_at, s.started_at, s.ended_at, NULL, NULL, 0, NULL
       FROM play_sessions s JOIN venues v ON v.owner_id = s.owner_id AND v.id = s.venue_id WHERE s.owner_id = ?1 AND s.deleted_at IS NOT NULL
-    UNION ALL SELECT 'encounter', e.id, e.version, coalesce(p.name, e.clue, '仮登録') || ' / ' || v.name,
+    UNION ALL SELECT 'encounter', e.id, e.version, coalesce(p.name, 'Anonymous · ' || substr(p.id, 1, 6)) || ' / ' || v.name,
       e.deleted_at, e.joined_at, e.left_at, s.id, s.ended_at, s.deleted_at IS NOT NULL, NULL
       FROM encounters e JOIN players p ON p.owner_id = e.owner_id AND p.id = e.player_id
       JOIN play_sessions s ON s.owner_id = e.owner_id AND s.id = e.session_id
       JOIN venues v ON v.owner_id = s.owner_id AND v.id = s.venue_id WHERE e.owner_id = ?1 AND e.deleted_at IS NOT NULL
     UNION ALL SELECT 'note', n.id, n.version,
-      CASE WHEN n.player_id IS NOT NULL THEN coalesce(p.name, e.clue, '仮登録') ELSE coalesce(v.name, sv.name) END,
+      CASE WHEN n.player_id IS NOT NULL THEN coalesce(p.name, 'Anonymous · ' || substr(p.id, 1, 6)) ELSE coalesce(v.name, sv.name) END,
       n.deleted_at, s.started_at, NULL, s.id, NULL, 0, substr(n.markdown, 1, 80)
       FROM notes n LEFT JOIN players p ON p.owner_id = n.owner_id AND p.id = n.player_id
       LEFT JOIN encounters e ON e.owner_id = n.owner_id AND e.id = n.encounter_id
@@ -120,7 +120,9 @@ async function write(operation: () => Promise<void>): Promise<void> {
     await operation();
   } catch (error) {
     if (violationOf(error)) {
-      conflict("他の記録と時刻が重なるか、復元先に同じ記録があります。履歴を確認してください");
+      conflict(
+        "The times overlap another record, or the same record already exists. Check the history.",
+      );
     }
     throw error;
   }
@@ -216,7 +218,7 @@ export async function restoreRecord(
         table,
         ownerId,
         input.id,
-        "版や復元先の状態を確認してください。削除中の人物・セッションは先に復元し、同卓を再開する場合は明示して時刻を指定してください",
+        "Check the version and where this restores to. Restore deleted players and sessions first, and to resume an encounter, say so and set the time.",
       );
     }
   });

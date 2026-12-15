@@ -6,4 +6,4 @@ export const loader = defineHandler((c) => {
   return {};
 });
 
-export const head = defineHead(() => ({ title: "新規登録" }));
+export const head = defineHead(() => ({ title: "Sign up" }));

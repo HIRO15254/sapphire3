@@ -14,4 +14,4 @@ export const loader = defineHandler(async (c) => {
   };
 });
 
-export const head = defineHead(() => ({ title: "メモ" }));
+export const head = defineHead(() => ({ title: "Notes" }));

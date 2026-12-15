@@ -16,7 +16,7 @@ export const loader = defineHandler(async (c) => {
   return { players, tags };
 });
 
-export const head = defineHead(() => ({ title: "プレイヤー" }));
+export const head = defineHead(() => ({ title: "Players" }));
 
 export const actions = {
   create: defineHandler.withValidator({ body: createPlayerSchema })(async (c, { body }) => {

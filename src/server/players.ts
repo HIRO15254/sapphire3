@@ -1,6 +1,12 @@
 // サーバー専用。人物と人物タグの付与。
 import { z } from "zod";
-import type { createPlayerSchema, renamePlayerSchema, setTagSchema } from "../shared/schemas";
+import { playerLabel } from "../shared/player-label";
+import type {
+  createPlayerSchema,
+  createTableTagSchema,
+  renamePlayerSchema,
+  setTagSchema,
+} from "../shared/schemas";
 import type {
   EncounterRow,
   NoteListItem,
@@ -9,7 +15,7 @@ import type {
   PlayerListItem,
   SummaryRef,
 } from "../shared/types";
-import { all, first, run, violationOf } from "./d1";
+import { all, batch, first, run, stmt, violationOf } from "./d1";
 import { conflict, notFound, rejectNoChange } from "./errors";
 import { getHighlights, listTags } from "./settings";
 
@@ -22,7 +28,7 @@ function cursorKey(cursor?: string | null): { time: number | null; id: string } 
       .object({ time: z.number().nullable(), id: z.string() })
       .parse(JSON.parse(decodeURIComponent(atob(cursor))));
   } catch {
-    return conflict("一覧の続きが不正です");
+    return conflict("Invalid list cursor");
   }
 }
 async function tagIds(ownerId: string, playerId: string): Promise<Array<string>> {
@@ -95,7 +101,7 @@ export async function listPlayers(
       last:
         row.joinedAt === null
           ? null
-          : { venueName: row.venueName ?? "店舗", joinedAt: row.joinedAt, clue: row.clue },
+          : { venueName: row.venueName ?? "Venue", joinedAt: row.joinedAt, clue: row.clue },
     })),
     nextCursor:
       rows.length > limit && last
@@ -140,7 +146,7 @@ export async function getPlayerDetail(
   if (!player) {
     return notFound();
   }
-  const [tags, attached, summary, totals, highlights, clue] = await Promise.all([
+  const [tags, attached, summary, totals, highlights] = await Promise.all([
     listTags(ownerId),
     tagIds(ownerId, playerId),
     first<SummaryRef>(
@@ -155,16 +161,11 @@ export async function getPlayerDetail(
       playerId,
     ),
     getHighlights(ownerId, "player"),
-    first<{ clue: string | null }>(
-      "SELECT clue FROM encounters WHERE owner_id=?1 AND player_id=?2 ORDER BY joined_at DESC,id DESC LIMIT 1",
-      ownerId,
-      playerId,
-    ),
   ]);
-  const label = player.name ?? clue?.clue ?? `仮登録 ${playerId.slice(0, 8)}`;
+  const label = playerLabel(player.name, playerId);
   const key = cursorKey(options.cursor);
   if (key && key.time === null) {
-    conflict("一覧の続きが不正です");
+    conflict("Invalid list cursor");
   }
   const observations: Array<NoteListItem> = [];
   let encounters: Array<EncounterRow> = [];
@@ -188,7 +189,7 @@ export async function getPlayerDetail(
     const rows = await all<Omit<EncounterRow, "notes">>(
       `SELECT e.id,e.version,e.session_id AS sessionId,v.name AS venueName,e.player_id AS playerId,
       p.name AS playerName,e.joined_at AS joinedAt,e.left_at AS leftAt,coalesce(e.left_at,s.ended_at) AS effectiveLeftAt,
-      coalesce(e.left_at,s.ended_at,?5)-e.joined_at AS durationMs,e.clue
+      coalesce(e.left_at,s.ended_at,?5)-e.joined_at AS durationMs,e.clue,e.seat
       FROM encounters e JOIN play_sessions s ON s.owner_id=e.owner_id AND s.id=e.session_id
       JOIN venues v ON v.owner_id=s.owner_id AND v.id=s.venue_id JOIN players p ON p.owner_id=e.owner_id AND p.id=e.player_id
       WHERE e.owner_id=?1 AND e.player_id=?2 AND e.deleted_at IS NULL AND s.deleted_at IS NULL
@@ -255,7 +256,7 @@ export async function createPlayer(
     );
   } catch (error) {
     if (violationOf(error) === "unique") {
-      conflict("同じIDの人物が既に登録されています");
+      conflict("A player with the same ID already exists");
     }
     throw error;
   }
@@ -312,7 +313,7 @@ export async function setTag(
       input.tagId,
     );
     if (changes === 0) {
-      conflict("人物またはタグの状態が変更されています");
+      conflict("The player or tag has changed");
     }
   } else {
     await run(
@@ -321,5 +322,45 @@ export async function setTag(
       playerId,
       input.tagId,
     );
+  }
+}
+
+/** タグを作り、そのまま人物に付ける。人物がいなければタグも作らない。 */
+export async function createTagForPlayer(
+  ownerId: string,
+  input: z.infer<typeof createTableTagSchema>,
+): Promise<void> {
+  const player = "SELECT 1 FROM players WHERE owner_id=?1 AND id=?2 AND deleted_at IS NULL";
+  let created: number;
+  try {
+    const results = await batch([
+      stmt(
+        `INSERT INTO tags(owner_id,id,name,category,color)
+        SELECT ?1,?3,?4,?5,?6 WHERE EXISTS (${player})`,
+        ownerId,
+        input.playerId,
+        input.id,
+        input.name,
+        input.category,
+        input.color,
+      ),
+      // 1文目が0件なら、同じ条件でこちらも0件になる。
+      stmt(
+        `INSERT INTO taggings(owner_id,player_id,tag_id)
+        SELECT ?1,?2,?3 WHERE EXISTS (${player})`,
+        ownerId,
+        input.playerId,
+        input.id,
+      ),
+    ]);
+    created = results[0]?.meta.changes ?? 0;
+  } catch (error) {
+    if (violationOf(error) === "unique") {
+      conflict("A tag with the same ID already exists");
+    }
+    throw error;
+  }
+  if (created === 0) {
+    notFound();
   }
 }
