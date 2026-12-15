@@ -34,7 +34,7 @@ erDiagram
 
 ## セッションと同卓履歴
 
-`play_sessions` は店舗・開始・終了だけで成立する。未終了かつ未削除のセッションは `sessions_one_active` により本人ごとに1件まで。同卓者0人でも終了しない。`encounters` は人物が入卓するたびに新しいIDで作り、店舗は所属セッションから求める。
+`play_sessions` は店舗・開始・終了だけで成立する。卓の席数 `seat_count`（既定9）と自分の席 `self_seat` は現在の値だけを持つ。未終了かつ未削除のセッションは `sessions_one_active` により本人ごとに1件まで。同卓者0人でも終了しない。`encounters` は人物が入卓するたびに新しいIDで作り、店舗は所属セッションから求める。`seat` はその区間に座っていた席で、NULLは未設定。
 
 `left_at` は個別退卓だけを表す。NULLならセッションの終了に従う。どちらもNULLなら集計時だけ現在時刻を使う。区間は `[入卓, 退卓)` で、退卓と次の入卓が同時刻でもよい。`v_time_conflicts` とトリガーが範囲外と同一人物の区間重複を拒否する。終了の訂正や削除の取り消しでも同様。合計や同卓中フラグは保存しない。
 
@@ -61,24 +61,65 @@ WHERE owner_id = ?1 AND id = ?2 AND version = ?3 AND ended_at IS NULL AND delete
 
 ### 入卓と終了後の追加
 
-`join` と `addEncounter` は同じ書き込みを使う。`?2` セッションID、`?3` その版、`?4` 新しい同卓ID、`?5` 人物ID、`?6` 入卓時刻、`?7` 個別退卓時刻、`?8` 手掛かり。通常の入卓では両時刻をNULLとし、進行中の卓だけを許す。履歴追加は入卓時刻が必須で、終了済みでも追加できる。セッション自体は変更しない。
+`join` と `addEncounter` は同じ書き込みを使う。`?2` セッションID、`?3` その版、`?4` 新しい同卓ID、`?5` 人物ID、`?6` 入卓時刻、`?7` 個別退卓時刻、`?8` 手掛かり、`?9` 席（未設定ならNULL）。通常の入卓では両時刻をNULLとし、進行中の卓だけを許す。履歴追加は入卓時刻が必須で、終了済みでも追加できる。セッション自体は変更しない。
+
+通常の入卓で席を指定したときは、その席が空いていること（席数の内で、自分の席でなく、同卓中の誰も座っていない）を同じ文で確かめる。履歴追加は席番号をそのまま記録する。
 
 ```sql
-INSERT INTO encounters (owner_id, id, session_id, player_id, joined_at, left_at, clue)
-SELECT s.owner_id, ?4, s.id, p.id, coalesce(?6, CAST(unixepoch('subsec') * 1000 AS INTEGER)), ?7, ?8
+INSERT INTO encounters (owner_id, id, session_id, player_id, joined_at, left_at, clue, seat)
+SELECT s.owner_id, ?4, s.id, p.id, coalesce(?6, CAST(unixepoch('subsec') * 1000 AS INTEGER)), ?7, ?8, ?9
 FROM play_sessions s JOIN players p ON p.owner_id = s.owner_id AND p.id = ?5
 WHERE s.owner_id = ?1 AND s.id = ?2 AND s.version = ?3 AND s.deleted_at IS NULL
-  AND (?6 IS NOT NULL OR s.ended_at IS NULL) AND p.deleted_at IS NULL;
+  AND (?6 IS NOT NULL OR s.ended_at IS NULL) AND p.deleted_at IS NULL
+  AND (?9 IS NULL OR ?6 IS NOT NULL OR (
+    ?9 <= s.seat_count AND ?9 IS NOT s.self_seat
+    AND NOT EXISTS (SELECT 1 FROM encounters o WHERE o.owner_id = s.owner_id AND o.session_id = s.id
+                    AND o.seat = ?9 AND o.left_at IS NULL AND o.deleted_at IS NULL)));
 ```
 
-新規人物のときだけ、次の文を上の文の直前に置き、2文を同じ `batch()` で実行する。ここでは `?4` が新しい人物ID、`?5` が名前（仮登録ならNULL）。セッションの条件と `?6` は2文で共通。不一致なら両方0件。時刻の違反・二重入卓・ID重複ならバッチ全体を取り消す。
+新規人物のときだけ、次の文を上の文の直前に置き、2文を同じ `batch()` で実行する。ここでは `?4` が新しい人物ID、`?5` が名前（Anonymous ならNULL）、`?7` が席。セッションの条件・`?6`・席の条件は2文で共通。不一致なら両方0件。時刻の違反・二重入卓・ID重複ならバッチ全体を取り消す。
 
 ```sql
 INSERT INTO players (owner_id, id, name)
-SELECT owner_id, ?4, ?5 FROM play_sessions
-WHERE owner_id = ?1 AND id = ?2 AND version = ?3 AND deleted_at IS NULL
-  AND (?6 IS NOT NULL OR ended_at IS NULL);
+SELECT s.owner_id, ?4, ?5 FROM play_sessions s
+WHERE s.owner_id = ?1 AND s.id = ?2 AND s.version = ?3 AND s.deleted_at IS NULL
+  AND (?6 IS NOT NULL OR s.ended_at IS NULL)
+  AND (?7 IS NULL OR ?6 IS NOT NULL OR (/* 上の文と同じ、席が空いている条件 */));
 ```
+
+### 席
+
+席を移るときは、今の区間を閉じ、同じ時刻から新しい席の区間を始める（「何時から何時まで何番席」を残す）。`?2` セッションID、`?3` 同卓ID、`?4` その版、`?5` 移る先の席、`?6` 先に取得したサーバー時刻、`?7` 新しい同卓ID。3文を同じ `batch()` で実行する。席が未設定だった区間は1文目でそのまま席を決め、区間を分けない。3文目は、2文目で閉じたとき（版が1つ進み、退卓が `?6`）だけ続きの区間を作る。1文目も3文目も0件なら、席が埋まっていれば `409`、それ以外は対象なし・版の不一致として扱う。
+
+```sql
+UPDATE encounters SET seat = ?5, version = version + 1
+WHERE owner_id = ?1 AND session_id = ?2 AND id = ?3 AND version = ?4
+  AND left_at IS NULL AND deleted_at IS NULL AND seat IS NULL
+  AND EXISTS (SELECT 1 FROM play_sessions s WHERE s.owner_id = ?1 AND s.id = ?2
+              AND s.ended_at IS NULL AND s.deleted_at IS NULL AND (/* ?5 の席が空いている条件 */));
+
+UPDATE encounters SET left_at = ?6, version = version + 1
+WHERE owner_id = ?1 AND session_id = ?2 AND id = ?3 AND version = ?4
+  AND left_at IS NULL AND deleted_at IS NULL AND seat IS NOT NULL
+  AND EXISTS (/* 1文目と同じ */);
+
+INSERT INTO encounters (owner_id, id, session_id, player_id, joined_at, clue, seat)
+SELECT owner_id, ?7, session_id, player_id, left_at, clue, ?5 FROM encounters
+WHERE owner_id = ?1 AND session_id = ?2 AND id = ?3 AND version = ?4 + 1
+  AND left_at = ?6 AND seat IS NOT NULL AND deleted_at IS NULL;
+```
+
+席数と自分の席は1文で変える。`?3` セッションの版、`?4` 席数、`?5` 自分の席（未設定ならNULL）。人が座っている席は、席数から外せず、自分の席にもできない。
+
+```sql
+UPDATE play_sessions SET seat_count = ?4, self_seat = ?5, version = version + 1
+WHERE owner_id = ?1 AND id = ?2 AND version = ?3 AND ended_at IS NULL AND deleted_at IS NULL
+  AND (?5 IS NULL OR ?5 <= ?4)
+  AND NOT EXISTS (SELECT 1 FROM encounters o WHERE o.owner_id = ?1 AND o.session_id = ?2
+                  AND o.left_at IS NULL AND o.deleted_at IS NULL AND (o.seat > ?4 OR o.seat = ?5));
+```
+
+席の重複はDBの制約にしない。後からの訂正・復元で同じ席の区間が同時に開くことがあり、そのときは先に入卓した人をその席に表示し、ほかは席の一覧に出さない。
 
 ### 訂正
 
@@ -172,7 +213,19 @@ ORDER BY name, id;
 
 ## メモとタグ
 
-`players.name` はNULLなら仮登録。同名でも別IDなら別人。`taggings` の主キーで人物タグの二重付与を防ぐ。`editor_settings` は本人と対象種別ごとのハイライト配列だけを保存する。
+`players.name` はNULLなら Anonymous。同名でも別IDなら別人。`taggings` の主キーで人物タグの二重付与を防ぐ。`editor_settings` は本人と対象種別ごとのハイライト配列だけを保存する。
+
+卓の画面からタグを作ってそのまま付けるときは、次の2文を同じ `batch()` で実行する。`?2` が人物ID、`?3` が新しいタグID。人物がなければ両方0件（404）。タグIDの重複ならバッチ全体を取り消す（409）。
+
+```sql
+INSERT INTO tags(owner_id, id, name, category, color)
+SELECT ?1, ?3, ?4, ?5, ?6
+WHERE EXISTS (SELECT 1 FROM players WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL);
+
+INSERT INTO taggings(owner_id, player_id, tag_id)
+SELECT ?1, ?2, ?3
+WHERE EXISTS (SELECT 1 FROM players WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL);
+```
 
 `notes` は人物・店舗・セッションのどれか1件を参照する。人物につき有効なまとめは1件、観測は複数件。任意の同卓IDと観測日時は観測だけで使う。`created_at` は執筆開始、`updated_at` は最終保存。連続入力は1編集にまとめ、過去の原文は閲覧用に残す。
 

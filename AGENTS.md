@@ -12,7 +12,7 @@
 sapphire3 は同卓者メモのPoC。**仕様の正は `docs/`**（[概要](docs/README.md)、[セッション](docs/specs/sessions.md)、[メモ](docs/specs/notes.md)、[DB](docs/database.md)、[API](docs/api.md)、[方針](docs/development.md)）。
 実装と仕様が違うとき、実装を理由に仕様を書き換えない。仕様にない機能（[将来の候補](docs/roadmap.md)）を足さない。
 
-仕様書・コメント・テスト名・画面の文言は日本語、識別子とコミットメッセージは英語。
+仕様書・コメント・テスト名は日本語、画面の文言（エラーメッセージを含む）・識別子・コミットメッセージは英語。
 
 ## スタックとコマンド
 
@@ -62,7 +62,7 @@ tests/            テスト。pages/ と routes/ には置かない（ルート�
   `actions` はオブジェクトリテラルで書く（Void が静的に解析する）。パス変数は `c.req.param("playerId")`、クエリは `c.req.query("cursor")`。
 - DB は `src/server/d1.ts` の `all` / `first` / `run` / `batch` + `stmt` を使い、[docs/database.md](docs/database.md) のSQLを番号付きパラメーター（`?1` は常に本人ID）のまま書く。
   Drizzle のクエリビルダーは使わない（batch が生SQLのパラメーターを扱えないため。Drizzle はスキーマとマイグレーション用）。
-- **0件更新は成功ではない。** `run` の戻り値や `batch` の `meta.changes` を必ず確認し、`rejectNoChange()`（対象なし→404、版や状態の不一致→409）か `conflict("日本語の理由")` を呼ぶ。
+- **0件更新は成功ではない。** `run` の戻り値や `batch` の `meta.changes` を必ず確認し、`rejectNoChange()`（対象なし→404、版や状態の不一致→409）か `conflict("英語の理由")` を呼ぶ。
   制約・トリガーによる拒否は `violationOf(error)` で判定して 409 にする。それ以外の例外は握りつぶさない。
 - 複数の文で1つの操作を確定するときは `batch`（SQLエラーで全体が取り消される）。0件で後続を止めたいときは、後続の文にも同じ条件を入れる（docs/database.md の「新規人物」の例）。
 - 日時はUTCミリ秒。通常の操作時刻はSQL側のサーバー時刻（`CAST(unixepoch('subsec') * 1000 AS INTEGER)`）を使い、端末の時計を持ち込まない。
@@ -70,7 +70,7 @@ tests/            テスト。pages/ と routes/ には置かない（ルート�
 
 ## 画面の書き方
 
-- スマホが主。Mantine の部品と props で組み、CSSファイルは増やさない（共通は `src/app.css`）。文言は日本語。
+- スマホが主。Mantine の部品と props で組み、CSSファイルは増やさない（共通は `src/app.css`）。文言は英語（文頭だけ大文字。ボタンと見出しに句点を付けない）。
 - `pages/*.tsx` はブラウザでも動く。`void/db`・`void/auth`・`db/schema.ts`・`src/server/*` を import しない（`import type` は可）。
 - サーバー通信：
   - フォームは React のフォームアクション（`useActionState` + `action()`）か Void の `useForm`。送信ボタンは `SubmitButton`。
@@ -87,7 +87,7 @@ tests/            テスト。pages/ と routes/ には置かない（ルート�
 - SSR と一致させる：画面幅・配色・localStorage・現在時刻で描画内容を分岐しない。幅は `hiddenFrom` / `visibleFrom`、配色は `lightHidden` / `darkHidden`。
   ブラウザだけで分かる値（現在時刻からの経過、IndexedDB の下書き）は、マウント後に `useEffect` で state に入れて表示する。
 - Mantine：`useFetch`・`useId`・`useDidUpdate`・`useShallowEffect`・`usePrevious`・`useIsFirstRender`・`useForceUpdate`・`useMounted`・`ColorSchemeScript` は lint で禁止。
-  `@mantine/*` は core と hooks だけ（同じ alpha に完全一致で固定）。既定パレットは OKLCH なので `--mantine-color-*` を hex 前提で扱わない。アイコンは `lucide-react`。
+  `@mantine/*` は core と hooks だけ（同じ alpha に完全一致で固定）。既定パレットは OKLCH なので `--mantine-color-*` を hex 前提で扱わない。アイコンは `@tabler/icons-react`。
 - React Compiler が有効。`useMemo` / `useCallback` / `React.memo` は原則書かない。描画中に props / state / `ref.current` を書き換えない。
 
 ## テスト

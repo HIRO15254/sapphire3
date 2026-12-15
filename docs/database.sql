@@ -24,6 +24,8 @@ CREATE TABLE play_sessions (
   venue_id TEXT NOT NULL,
   started_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
   ended_at INTEGER,
+  seat_count INTEGER NOT NULL DEFAULT 9, -- 卓の席数。途中でも変えられる
+  self_seat INTEGER, -- 自分の席。NULL は未設定
   version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
   deleted_at INTEGER,
   PRIMARY KEY (owner_id, id),
@@ -38,7 +40,7 @@ CREATE UNIQUE INDEX sessions_one_active ON play_sessions(owner_id)
 CREATE TABLE players (
   owner_id TEXT NOT NULL REFERENCES profiles(owner_id),
   id TEXT NOT NULL,
-  name TEXT, -- NULL は仮登録
+  name TEXT, -- NULL は Anonymous
   version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
   deleted_at INTEGER,
   PRIMARY KEY (owner_id, id)
@@ -53,6 +55,7 @@ CREATE TABLE encounters (
   joined_at INTEGER NOT NULL,
   left_at INTEGER, -- 個別に退卓したときだけ記録。未指定ならセッション終了に従う
   clue TEXT,
+  seat INTEGER, -- この区間に座っていた席。NULL は未設定
   version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
   deleted_at INTEGER,
   PRIMARY KEY (owner_id, id),
@@ -219,7 +222,7 @@ GROUP BY owner_id, player_id;
 CREATE VIEW v_current_players AS
 SELECT e.owner_id, e.session_id, s.venue_id, e.id AS encounter_id, e.player_id,
        p.name, p.version AS player_version, e.version AS encounter_version,
-       e.clue, e.joined_at, n.id AS summary_id, n.markdown AS summary, n.version AS summary_version
+       e.clue, e.seat, e.joined_at, n.id AS summary_id, n.markdown AS summary, n.version AS summary_version
 FROM encounters e
 JOIN play_sessions s ON s.owner_id = e.owner_id AND s.id = e.session_id
 JOIN players p ON p.owner_id = e.owner_id AND p.id = e.player_id

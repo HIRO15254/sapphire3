@@ -20,7 +20,7 @@
 | `/venues` | 店舗選択・管理 | 店舗名の一覧 |
 | `/venues/[venueId]` | `cursor?` | 店舗、店舗メモ一覧 |
 | `/sessions` | `cursor?` | 開始の新しい順にセッション、店舗、開始・終了 |
-| `/sessions/[sessionId]` | 履歴の追加・訂正 | セッション、店舗、区間ごとの人物・入卓・個別退卓・実効退卓・同卓時間・手掛かり・紐づく観測、セッションメモ一覧。訂正フォーム用に店舗・人物・移動先セッションの候補 |
+| `/sessions/[sessionId]` | 履歴の追加・訂正 | セッション、店舗、区間ごとの人物・入卓・個別退卓・実効退卓・同卓時間・席・手掛かり・紐づく観測、セッションメモ一覧。訂正フォーム用に店舗・人物・移動先セッションの候補 |
 | `/players` | `cursor?`。入卓相手の選択にも使う | 名前、直近の店舗・同卓日時・手掛かり、人物タグ |
 | `/players/[playerId]` | `tab?`＝`observations` または `encounters`、`cursor?` | 人物、タグと候補、まとめ、総同卓時間・セッション数、選択したタブの一覧 |
 | `/notes` | `cursor?` | 更新順のメモ一覧。関連先が削除されても本文は開ける。端末にしかない原稿はブラウザ側で別に提示する |
@@ -33,7 +33,7 @@
 ### 現在の卓
 
 - 未開始は `current: null`。進行中なら `current: { session, players }`。最後の1人が退卓しても `players: []` のままセッションは続く。
-- `session` は `id, version, venueId, venueName, startedAt`。各行は `playerId, playerVersion, name, encounterId, encounterVersion, clue, joinedAt, summary, tagIds, totalMs, sessionCount, asOf`。仮登録は `name: null`。`summary` は `{ id, version, markdown }` または `null`。
+- `session` は `id, version, venueId, venueName, startedAt, seatCount, selfSeat`。各行は `playerId, playerVersion, name, encounterId, encounterVersion, clue, seat, joinedAt, summary, tagIds, totalMs, sessionCount, asOf`。席が未設定なら `seat: null`、`selfSeat: null`。Anonymous は `name: null`。`summary` は `{ id, version, markdown }` または `null`。
 - `totalMs` には `asOf` までの進行分を含む。画面ではそこからの経過分だけを加算し、再取得時に置き換える。同卓歴のない人物の集計は `null` とし、0ミリ秒とは区別する。
 
 ## Action一覧
@@ -43,18 +43,22 @@
 | POST | 入力 | 成功時の変化 |
 | --- | --- | --- |
 | `/?start` | `sessionId, venueId` | サーバー時刻で開始。進行中の別セッションは終了しない |
-| `/?join` | `sessionId, sessionVersion, encounterId, player, clue?` | 指定した未終了セッションに現在時刻で入卓。再入卓は新しい同卓ID |
+| `/?join` | `sessionId, sessionVersion, encounterId, player, clue?, seat?` | 指定した未終了セッションに現在時刻で入卓。再入卓は新しい同卓ID。`seat` を指定したら、その席が空いていなければ `409` |
 | `/?leave` | `sessionId, encounterId, expectedVersion` | 指定した進行中の区間だけを現在時刻で退卓 |
+| `/?moveSeat` | `sessionId, encounterId, expectedVersion, newEncounterId, seat` | 同卓中の人を空いている席へ移す。今の区間を現在時刻で閉じ、同じ時刻から `newEncounterId` の区間を始める。席が未設定だった区間は、分けずに席を決める |
+| `/?setSeats` | `sessionId, expectedVersion, seatCount, selfSeat` | 卓の席数（2〜10）と自分の席を変える。変えない側は今の値を送る。人が座っている席を外す・自分の席にするのは `409` |
 | `/?finish` | `sessionId, expectedVersion, endedAt?` | 通常は現在時刻、終了忘れなら確認した時刻で終了。個別退卓済みの人の時刻は変えない |
 | `/?createVenue` | `id, name` | セッション開始時にその場で店舗を登録。`/venues?create` と同じ処理 |
+| `/?renamePlayer` | `playerId, expectedVersion, name` | 卓の画面から人物の名前を変更する。`/players/[playerId]?rename` と同じ処理 |
 | `/?setTag` | `playerId, tagId, attached` | 卓の画面から人物タグを付け外しする。`/players/[playerId]?setTag` と同じ処理 |
-| `/sessions/[sessionId]?addEncounter` | `sessionVersion, encounterId, player, joinedAt, leftAt, clue?` | 開始済み・終了済みを問わず、指定したセッションに1区間を追加。現在の卓は切り替えない |
+| `/?createTag` | `id, name, category, color, playerId` | 卓の画面から人物タグを作成し、そのまま指定した人物に付ける。人物がなければタグも作らない |
+| `/sessions/[sessionId]?addEncounter` | `sessionVersion, encounterId, player, joinedAt, leftAt, clue?, seat?` | 開始済み・終了済みを問わず、指定したセッションに1区間を追加。現在の卓は切り替えない |
 | `/sessions/[sessionId]?correct` | `expectedVersion, venueId, startedAt, endedAt` | 店舗と期間を訂正。`endedAt: null` で終了の取り消しも可能 |
-| `/sessions/[sessionId]?correctEncounter` | `encounterId, expectedVersion, sessionVersion, playerId, joinedAt, leftAt, clue, destination?` | 同じ区間の人物・時刻・手掛かりを訂正。移動先は `destination: { sessionId, version }` |
+| `/sessions/[sessionId]?correctEncounter` | `encounterId, expectedVersion, sessionVersion, playerId, joinedAt, leftAt, clue, seat, destination?` | 同じ区間の人物・時刻・席・手掛かりを訂正。移動先は `destination: { sessionId, version }` |
 
 `player` は `{ kind: "existing", id }` または `{ kind: "new", id, name }`。新規人物と入卓は一括で確定し、人物だけを残さない。`sessionVersion` は操作対象のセッション行の版、区間の `expectedVersion` は同卓行の版。表示中の卓を推測してIDを差し替えない。
 
-例：終了済みのセッション `s1` に、同日の日本時間19:10〜19:40の仮登録者を追加する。`POST /sessions/s1?addEncounter`：
+例：終了済みのセッション `s1` に、同日の日本時間19:10〜19:40の Anonymous を追加する。`POST /sessions/s1?addEncounter`：
 
 ```json
 {
@@ -77,11 +81,12 @@
 | --- | --- | --- |
 | `/venues?create` | `id, name` | 店舗登録。自動ではセッションを開始しない |
 | `/venues/[venueId]?rename` | `expectedVersion, name` | 店名を訂正 |
-| `/players?create` | `id, name` | セッションなしでも登録可。`name: null` で仮登録 |
+| `/players?create` | `id, name` | セッションなしでも登録可。`name: null` で Anonymous |
 | `/players/[playerId]?rename` | `expectedVersion, name` | 名前を変更。別の同名人物とは統合しない |
 | `/settings?createTag` | `id, name, category, color` | 人物タグを作成 |
 | `/settings?updateTag` | `tagId, expectedVersion, name, category, color` | 付与先を保ったまま定義を変更 |
 | `/players/[playerId]?setTag` | `tagId, attached` | 反転ではなく、付与済みかどうかを指定した真偽値にする |
+| `/players/[playerId]?createTag` | `id, name, category, color` | 人物タグを作成し、そのままこの人物に付ける。`/?createTag` と同じ処理 |
 
 ### メモと設定
 
@@ -121,7 +126,7 @@
 ## 楽観的更新と原稿保護
 
 - 接続中の入退卓・人物登録・改名・タグ付けは、Loaderの結果に送信中の変更だけを重ねる。拒否時は仮表示を戻す。応答が不明なら再取得し、同じIDで照合する。同じ人物の同じタグは結果が分かるまで再操作させない。メモ以外の操作を端末に蓄積・自動再送しない。
-- 入卓確定までは仮登録者への追加の更新を送らない。観測の原稿には確認用のセッションIDも残す。応答が不明なら元のセッション詳細で同卓IDと人物IDを照合する。仮登録が失敗したら `/notes` の下書きに「保存先を再選択」と表示し、人物を選び直す際に失敗した `encounterId` を外す。本人が確定するまで送信しない。
+- 入卓確定までは Anonymous への追加の更新を送らない。観測の原稿には確認用のセッションIDも残す。応答が不明なら元のセッション詳細で同卓IDと人物IDを照合する。Anonymous の入卓が失敗したら `/notes` の下書きに「保存先を再選択」と表示し、人物を選び直す際に失敗した `encounterId` を外す。本人が確定するまで送信しない。
 - メモ作成・保存だけは `definePageAction` の `reload: false` とReactの `action()` を使い、`reply.result` を受け取る。`expectedUserId` は端末の下書きの本人と認証結果の照合専用で、所有者の指定ではない。
 - IndexedDBのキーは `[本人ID, メモID]`。新規も入力開始時にメモIDを決める。対象・執筆日時・観測日時・本文・読み込み時の版・編集グループと入力世代を残す。入力世代は送信後の追記を区別するために使う。同じ編集を続ける間だけ `editGroup` を再利用する。
 - 入力が途切れたらメモ単位で直列に送る。初版が確定してから次の保存を行う。成功応答で消すのは送信した世代まで。追記があればその原稿を維持し、返った版で続きを保存する。端末への書き込みに失敗した場合も入力は消さない。
