@@ -12,7 +12,7 @@
 
 ## Loader一覧
 
-認証済み画面には本人IDとタイムゾーンを共通で渡す。編集対象のレコードにはIDと `version` を含める。メモの一覧項目には対象・抜粋・観測日時・作成日時・更新日時を含める。
+認証済み画面には本人IDとタイムゾーンを共通で渡す。編集対象のレコードにはIDと `version` を含める。メモの一覧項目には抜粋・観測日時（観測だけ）・作成日時・更新日時を含める。
 
 | GET | 入力・用途 | 主な戻り値 |
 | --- | --- | --- |
@@ -20,14 +20,15 @@
 | `/venues` | 店舗選択・管理 | 店舗名の一覧 |
 | `/venues/[venueId]` | `cursor?` | 店舗、店舗メモ一覧 |
 | `/sessions` | `cursor?` | 開始の新しい順にセッション、店舗、開始・終了 |
-| `/sessions/[sessionId]` | 履歴の追加・訂正 | セッション、店舗、区間ごとの人物・入卓・個別退卓・実効退卓・同卓時間・席・手掛かり・紐づく観測、セッションメモ一覧。訂正フォーム用に店舗・人物・移動先セッションの候補 |
+| `/sessions/[sessionId]` | 履歴の追加・訂正 | セッション、店舗、区間ごとの人物・入卓・個別退卓・実効退卓・同卓時間・席・手掛かり、セッションメモ一覧。訂正フォーム用に店舗・人物・移動先セッションの候補 |
 | `/players` | `cursor?`。入卓相手の選択にも使う | 名前、直近の店舗・同卓日時・手掛かり、人物タグ |
-| `/players/[playerId]` | `tab?`＝`observations` または `encounters`、`cursor?` | 人物、タグと候補、まとめ、総同卓時間・セッション数、選択したタブの一覧 |
-| `/notes` | `cursor?` | 更新順のメモ一覧。関連先が削除されても本文は開ける。端末にしかない原稿はブラウザ側で別に提示する |
-| `/notes/new` | `kind, targetId, encounterId?` | 保存先、対象別ハイライト。GETでは空メモを作らない |
-| `/notes/[noteId]` | 編集。`player?` は観測を付け替える先の人物 | 対象、原文、観測・作成・更新日時、現在の版、対象別ハイライト。観測には付け替え先の同卓記録の候補 |
-| `/notes/[noteId]/history` | `cursor?, version?` | 過去の版番号・保存日時、指定版の原文。閲覧のみ |
+| `/players/[playerId]` | `tab?`＝`observations` または `encounters`、`cursor?` | 人物、タグと候補、まとめ、総同卓時間・セッション数、選択したタブの一覧（同卓タブは区間だけで、観測は含めない） |
+| `/players/[playerId]/notes/new` | `kind`＝`summary` または `observation` | 保存先、対象別ハイライト。GETでは空メモを作らない |
+| `/players/[playerId]/notes/[noteId]` | 編集 | 対象、原文、観測・作成・更新日時、現在の版、対象別ハイライト。メモがこの人物のものでなければ `404`。関連先が削除中でも本文は開ける |
+| `/venues/[venueId]/notes/new`、`/venues/[venueId]/notes/[noteId]` | 同上 | 同上（店舗メモ） |
+| `/sessions/[sessionId]/notes/new`、`/sessions/[sessionId]/notes/[noteId]` | 同上 | 同上（セッションメモ） |
 | `/settings` | `scope?`＝`player`・`venue`・`session` | タイムゾーン、人物タグ定義、対象別ハイライトと版 |
+| `/settings/drafts` | 端末の下書きの一覧 | 本人ID。端末の下書きはブラウザ側で読む |
 | `/trash` | `cursor?` | 削除済みの種別・ID・版・識別用の表示・削除日時。セッションと区間には復元前に確認・訂正する値も含める |
 
 ### 現在の卓
@@ -72,7 +73,7 @@
 ```
 
 - `leftAt` は個別退卓。`null` はセッション終了に従い、未終了なら同卓中。訂正フォームには実効退卓時刻を書き戻さない。未来・逆順・セッション外・同じ人の時間の重複を拒否する。終了と次の開始が同時刻ならよい。
-- 人物の変更時は、その区間から移る観測を確認してから送信する。観測の人物IDと版も同じ操作で変更する。人物のまとめや無関係なメモは移さない。移動では元と先のセッションを検証する。
+- 人物を変えても、メモは移さない。観測の人物の付け替えは、メモの保存で行う。移動では元と先のセッションを検証する。
 - 二重開始・別IDでの二重入卓・他のセッションが進行中の再開は `409`。古い画面からの訂正によって、確定した退卓を取り消さない。
 
 ### 店舗・人物・タグ
@@ -92,21 +93,20 @@
 
 | POST | 入力 | 成功時の変化 |
 | --- | --- | --- |
-| `/notes/new?create` | `id, expectedUserId, target, createdAt, observedAt, markdown, editGroup` | 初版の `{ id, version, updatedAt }`。下書きを書き始めた時刻を保持 |
-| `/notes/[noteId]?save` | `expectedUserId, expectedVersion, target, observedAt, markdown, editGroup` | 本文・対象・観測日時を保存し `{ version, updatedAt }` を返す |
+| `…/notes/new?create`（人物・店舗・セッションの下の3か所） | `id, expectedUserId, target, createdAt, observedAt, markdown` | 初版の `{ id, version, updatedAt }`。下書きを書き始めた時刻を保持 |
+| `…/notes/[noteId]?save`（同上） | `expectedUserId, expectedVersion, target, observedAt, markdown` | 本文・対象・観測日時を保存し `{ version, updatedAt }` を返す |
 | `/settings?setTimezone` | `timezone` | 表示のタイムゾーンを変更。記録済みの日時は変えない |
 | `/settings?saveHighlights` | `scope, expectedVersion, highlights` | 対象別のルールを順番ごと保存。初回の版指定は `null` |
 
-`target` は `{ kind, targetId, encounterId? }`。`kind` は `summary`・`observation`・`venue`・`session`。前2つは人物IDを指定する。`encounterId` と非NULLの `observedAt` は観測だけで使い、同卓記録は同じ人物のものに限る。`observedAt: null` は未設定。まとめの重複は `409`。例：`POST /notes/n1?save`：
+`target` は `{ kind, targetId }`。`kind` は `summary`・`observation`・`venue`・`session`。前2つは人物IDを指定する。パス変数（人物・店舗・セッションのID）は `target.targetId` と同じで、`kind` はそのパスの種類に属する（人物の下は `summary` か `observation`）。違えば `409`。非NULLの `observedAt` は観測だけで使い、未来は拒否する。`observedAt: null` は未設定。まとめの重複は `409`。観測の人物の付け替えは、付け替え先の人物のパス（`/players/[新しい人物ID]/notes/[noteId]?save`）へ `target.targetId` を新しい人物にして保存する。付け替えられるのは観測だけで、まとめと観測の種類は変えられない。例：`POST /players/p1/notes/n1?save`：
 
 ```json
 {
   "expectedUserId": "u1",
   "expectedVersion": 3,
-  "target": { "kind": "observation", "targetId": "p1", "encounterId": "e1" },
+  "target": { "kind": "observation", "targetId": "p1" },
   "observedAt": null,
-  "markdown": "## Preflop\nOpen 2: BTN A2o",
-  "editGroup": "g2"
+  "markdown": "## Preflop\nOpen 2: BTN A2o"
 }
 ```
 
@@ -119,16 +119,16 @@
 | `/trash?delete` | `kind, id, expectedVersion` | 進行中でも削除可。未終了の対象は削除時刻で計時を止める。各画面から呼ぶので `reload: false` とし、呼び出し側が再取得・移動する |
 | `/trash?restore` | `kind, id, expectedVersion, correction?` | 削除を取り消す。セッションと区間は必要なら同時に訂正する |
 
-`kind` は `venue, session, player, encounter, note, tag`。`correction` は `{ start, end, resume? }`（セッションの開始・終了、または区間の入卓・退卓。`resume` は区間を進行中の卓へ同卓中として戻す明示の指定）で、復元と一括で確定する。指定しない場合は記録済みの終了・退卓を維持する。進行中に戻る場合は明示的な確認が必要。削除中の親セッションは先に復元する。重複や版の競合なら削除状態を維持する。本文の過去版を書き戻す操作ではない。
+`kind` は `venue, session, player, encounter, playerNote, venueNote, sessionNote, tag`。`correction` は `{ start, end, resume? }`（セッションの開始・終了、または区間の入卓・退卓。`resume` は区間を進行中の卓へ同卓中として戻す明示の指定）で、復元と一括で確定する。指定しない場合は記録済みの終了・退卓を維持する。進行中に戻る場合は明示的な確認が必要。削除中の親セッションは先に復元する。重複や版の競合なら削除状態を維持する。本文の過去版を書き戻す操作ではない。
 
 セッションを再開する場合は復元時も含め、削除中の人物・区間が従っていた旧終了時刻を個別退卓として残す。復元だけで同卓を再開しない。過去の訂正で元の区間がセッション外になり退卓時刻を決められない場合は、区間の復元時に時刻の指定を求める。
 
 ## 楽観的更新と原稿保護
 
 - 接続中の入退卓・人物登録・改名・タグ付けは、Loaderの結果に送信中の変更だけを重ねる。拒否時は仮表示を戻す。応答が不明なら再取得し、同じIDで照合する。同じ人物の同じタグは結果が分かるまで再操作させない。メモ以外の操作を端末に蓄積・自動再送しない。
-- 入卓確定までは Anonymous への追加の更新を送らない。観測の原稿には確認用のセッションIDも残す。応答が不明なら元のセッション詳細で同卓IDと人物IDを照合する。Anonymous の入卓が失敗したら `/notes` の下書きに「保存先を再選択」と表示し、人物を選び直す際に失敗した `encounterId` を外す。本人が確定するまで送信しない。
+- 入卓確定までは Anonymous への追加の更新を送らない。応答が不明なら元のセッション詳細で同卓IDと人物IDを照合する。
 - メモ作成・保存だけは `definePageAction` の `reload: false` とReactの `action()` を使い、`reply.result` を受け取る。`expectedUserId` は端末の下書きの本人と認証結果の照合専用で、所有者の指定ではない。
-- IndexedDBのキーは `[本人ID, メモID]`。新規も入力開始時にメモIDを決める。対象・執筆日時・観測日時・本文・読み込み時の版・編集グループと入力世代を残す。入力世代は送信後の追記を区別するために使う。同じ編集を続ける間だけ `editGroup` を再利用する。
+- IndexedDBのキーは `[本人ID, メモID]`。新規も入力開始時にメモIDを決める。原稿の `target.kind` で保存先のテーブルが決まる。対象・対象名・執筆日時・観測日時・本文・読み込み時の版・入力世代・状態を残す。入力世代は送信後の追記を区別するために使う。
 - 入力が途切れたらメモ単位で直列に送る。初版が確定してから次の保存を行う。成功応答で消すのは送信した世代まで。追記があればその原稿を維持し、返った版で続きを保存する。端末への書き込みに失敗した場合も入力は消さない。
 - 通信断後は同じ内容を読み込み時の版で再送し、サーバーが本人と最新版を照合する。保存先が確定した新規メモが未作成なら同じIDで作成する。すでに存在し、対象・観測日時・本文が原稿と一致すれば、版が進んでいても確定済みとして現在の版を返す。読み込み時と版が同じなら保存を再開できる。
 - Void のActionは、別の画面のものを呼ぶとその画面へ移動する。卓の画面で使う店舗登録・タグ付けは `/` にも同じActionを置く。

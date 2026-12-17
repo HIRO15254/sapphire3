@@ -69,45 +69,53 @@ CREATE INDEX encounters_session ON encounters(owner_id, session_id, joined_at) W
 CREATE UNIQUE INDEX encounters_open ON encounters(owner_id, session_id, player_id)
   WHERE left_at IS NULL AND deleted_at IS NULL;
 
--- メモ。本文の所有先は必ず1つ。同卓は観測に任意で付く補足情報。------------
-CREATE TABLE notes (
+-- メモ。持ち主ごとに3テーブル。-------------------------------------------
+-- 人物のメモ。まとめ（人物につき1件）と観測。
+CREATE TABLE player_notes (
   owner_id TEXT NOT NULL,
   id TEXT NOT NULL,
-  player_id TEXT,
-  venue_id TEXT,
-  session_id TEXT,
+  player_id TEXT NOT NULL,
   is_summary INTEGER NOT NULL DEFAULT 0 CHECK (is_summary IN (0,1)),
-  encounter_id TEXT,
-  observed_at INTEGER,
+  observed_at INTEGER, -- 観測日時。観測だけ。未設定は NULL
   markdown TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  edit_group TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER,
   PRIMARY KEY (owner_id, id),
   FOREIGN KEY (owner_id, player_id) REFERENCES players,
-  FOREIGN KEY (owner_id, venue_id) REFERENCES venues,
-  FOREIGN KEY (owner_id, session_id) REFERENCES play_sessions,
-  FOREIGN KEY (owner_id, player_id, encounter_id) REFERENCES encounters(owner_id, player_id, id),
-  CHECK ((player_id IS NOT NULL) + (venue_id IS NOT NULL) + (session_id IS NOT NULL) = 1),
-  CHECK (is_summary = 0 OR player_id IS NOT NULL),
-  CHECK ((encounter_id IS NULL AND observed_at IS NULL) OR (player_id IS NOT NULL AND is_summary = 0))
+  CHECK (is_summary = 0 OR observed_at IS NULL)
 ) STRICT, WITHOUT ROWID;
-CREATE UNIQUE INDEX notes_summary ON notes(owner_id, player_id) WHERE is_summary = 1 AND deleted_at IS NULL;
-CREATE INDEX notes_player ON notes(owner_id, player_id, created_at) WHERE player_id IS NOT NULL AND deleted_at IS NULL;
-CREATE INDEX notes_venue ON notes(owner_id, venue_id) WHERE venue_id IS NOT NULL AND deleted_at IS NULL;
-CREATE INDEX notes_session ON notes(owner_id, session_id) WHERE session_id IS NOT NULL AND deleted_at IS NULL;
-CREATE INDEX notes_encounter ON notes(owner_id, encounter_id) WHERE encounter_id IS NOT NULL;
+CREATE UNIQUE INDEX player_notes_summary ON player_notes(owner_id, player_id) WHERE is_summary = 1 AND deleted_at IS NULL;
+CREATE INDEX player_notes_player ON player_notes(owner_id, player_id, created_at) WHERE deleted_at IS NULL;
 
--- 人物の取り違えを訂正したとき、その区間に結び付いた観測だけを移す。
--- 削除中の観測も参照を保つ。原文の執筆・更新日時は変えない。
-CREATE TRIGGER move_encounter_notes AFTER UPDATE OF player_id ON encounters
-WHEN OLD.player_id <> NEW.player_id
-BEGIN
-  UPDATE notes SET player_id = NEW.player_id, version = version + 1
-  WHERE owner_id = NEW.owner_id AND encounter_id = NEW.id;
-END;
+CREATE TABLE venue_notes (
+  owner_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  venue_id TEXT NOT NULL,
+  markdown TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  PRIMARY KEY (owner_id, id),
+  FOREIGN KEY (owner_id, venue_id) REFERENCES venues
+) STRICT, WITHOUT ROWID;
+CREATE INDEX venue_notes_venue ON venue_notes(owner_id, venue_id, updated_at) WHERE deleted_at IS NULL;
+
+CREATE TABLE session_notes (
+  owner_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  markdown TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  PRIMARY KEY (owner_id, id),
+  FOREIGN KEY (owner_id, session_id) REFERENCES play_sessions
+) STRICT, WITHOUT ROWID;
+CREATE INDEX session_notes_session ON session_notes(owner_id, session_id, updated_at) WHERE deleted_at IS NULL;
 
 -- 人物を削除しても、非表示のまま計時を続けない。終了済みの区間には触れない。
 CREATE TRIGGER close_deleted_player AFTER UPDATE OF deleted_at ON players
@@ -132,16 +140,6 @@ BEGIN
         AND p.id = encounters.player_id AND p.deleted_at IS NOT NULL
     ));
 END;
-
-CREATE TABLE note_history (
-  owner_id TEXT NOT NULL,
-  note_id TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  markdown TEXT NOT NULL,
-  saved_at INTEGER NOT NULL,
-  PRIMARY KEY (owner_id, note_id, version),
-  FOREIGN KEY (owner_id, note_id) REFERENCES notes
-) STRICT, WITHOUT ROWID;
 
 CREATE TABLE editor_settings (
   owner_id TEXT NOT NULL REFERENCES profiles(owner_id),
@@ -226,6 +224,6 @@ SELECT e.owner_id, e.session_id, s.venue_id, e.id AS encounter_id, e.player_id,
 FROM encounters e
 JOIN play_sessions s ON s.owner_id = e.owner_id AND s.id = e.session_id
 JOIN players p ON p.owner_id = e.owner_id AND p.id = e.player_id
-LEFT JOIN notes n ON n.owner_id = p.owner_id AND n.player_id = p.id AND n.is_summary = 1 AND n.deleted_at IS NULL
+LEFT JOIN player_notes n ON n.owner_id = p.owner_id AND n.player_id = p.id AND n.is_summary = 1 AND n.deleted_at IS NULL
 WHERE s.ended_at IS NULL AND e.left_at IS NULL
   AND s.deleted_at IS NULL AND e.deleted_at IS NULL AND p.deleted_at IS NULL;

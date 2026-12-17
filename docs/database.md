@@ -1,6 +1,6 @@
 # sapphire3 — 同卓者メモのDB設計案
 
-[メモPoC](README.md)の[DDL・ビュー・制約](database.sql)はCloudflare D1を想定したSQLite用の設計例。既存DBへのマイグレーションではない。Better Authの管理分を除き10テーブル。端末の原稿はサーバーに別テーブルを作らず、[Web APIの保存規則](api.md#楽観的更新と原稿保護)に従う。
+[メモPoC](README.md)の[DDL・ビュー・制約](database.sql)はCloudflare D1を想定したSQLite用の設計例。既存DBへのマイグレーションではない。Better Authの管理分を除き11テーブル。端末の原稿はサーバーに別テーブルを作らず、[Web APIの保存規則](api.md#楽観的更新と原稿保護)に従う。
 
 実装ではテーブルを `db/schema.ts`（Drizzle）で定義してマイグレーションを生成し、ビューとトリガーは初回マイグレーションの末尾に[DDL](database.sql)から手書きで追記している。Drizzle がテーブルを作り直すマイグレーションを生成した場合、そのテーブルのトリガーは作り直す。
 
@@ -9,7 +9,8 @@
 | 本人と店舗 | `profiles`、`venues` |
 | 自分のセッション | `play_sessions` |
 | 人物と入卓ごとの区間 | `players`、`encounters` |
-| 原文・閲覧用の過去版・ハイライト | `notes`、`note_history`、`editor_settings` |
+| 持ち主ごとのメモの原文 | `player_notes`、`venue_notes`、`session_notes` |
+| ハイライト | `editor_settings` |
 | 人物タグの定義と付与 | `tags`、`taggings` |
 
 ```mermaid
@@ -17,11 +18,9 @@ erDiagram
     venues ||--o{ play_sessions : "場所"
     play_sessions ||--o{ encounters : "入卓ごとの区間"
     players ||--o{ encounters : "相手"
-    encounters |o--o{ notes : "そのときの観測"
-    players |o--o{ notes : "まとめ・観測"
-    venues |o--o{ notes : "店舗メモ"
-    play_sessions |o--o{ notes : "セッションメモ"
-    notes ||--o{ note_history : "過去の原文"
+    players ||--o{ player_notes : "まとめ・観測"
+    venues ||--o{ venue_notes : "店舗メモ"
+    play_sessions ||--o{ session_notes : "セッションメモ"
     players ||--o{ taggings : "付与先"
     tags ||--o{ taggings : "定義"
 ```
@@ -134,7 +133,7 @@ WHERE owner_id = ?1 AND id = ?2 AND version = ?3 AND deleted_at IS NULL
   AND coalesce(?6, ?5) <= CAST(unixepoch('subsec') * 1000 AS INTEGER);
 ```
 
-区間の `?2` は同卓ID、`?3` はその版、`?4, ?5` は元のセッションIDと版、`?6, ?7` は移動先IDと版（移動なしなら元と同じ）。`?8` 人物ID、`?9` 入卓、`?10` 個別退卓、`?11` 手掛かり。`move_encounter_notes` が該当区間に紐づく観測だけを同時に移し、メモの版も進める。失敗すればいずれも変わらない。
+区間の `?2` は同卓ID、`?3` はその版、`?4, ?5` は元のセッションIDと版、`?6, ?7` は移動先IDと版（移動なしなら元と同じ）。`?8` 人物ID、`?9` 入卓、`?10` 個別退卓、`?11` 手掛かり。人物を変えてもメモは動かさない（観測の人物の付け替えはメモの保存で行う）。
 
 ```sql
 UPDATE encounters SET session_id = ?6, player_id = ?8, joined_at = ?9, left_at = ?10,
@@ -227,20 +226,20 @@ SELECT ?1, ?2, ?3
 WHERE EXISTS (SELECT 1 FROM players WHERE owner_id = ?1 AND id = ?2 AND deleted_at IS NULL);
 ```
 
-`notes` は人物・店舗・セッションのどれか1件を参照する。人物につき有効なまとめは1件、観測は複数件。任意の同卓IDと観測日時は観測だけで使う。`created_at` は執筆開始、`updated_at` は最終保存。連続入力は1編集にまとめ、過去の原文は閲覧用に残す。
+メモは持ち主ごとのテーブルに置く。`player_notes` は人物のまとめと観測で、人物につき有効なまとめは1件、観測は複数件。観測日時 `observed_at` は観測だけが持てる任意の値。`venue_notes` と `session_notes` は店舗・セッションのメモ。どのテーブルでも `created_at` は執筆開始、`updated_at` は最終保存で、過去の原文は残さない。メモと同卓記録は結び付けない。
 
 ### メモの保存
 
-次の2文を同じ `batch()` で実行する。`?2` はメモID、`?3` 読み込み時の版、`?4` 編集グループ、`?5` 原文、`?6` 保存時刻。検証した対象を `?7` 人物・`?8` 店舗・`?9` セッション（該当しないものはNULL）と `?10` まとめかどうか、`?11` 同卓ID、`?12` 観測日時に展開する。関連だけの訂正で本文の履歴を増やさない。古い版なら2文とも0件で原稿を端末に残す。
+次の1文で保存する。`?2` はメモID、`?3` 読み込み時の版、`?4` 原文、`?5` 人物ID、`?6` 観測日時。保存時刻はサーバー時刻。観測の人物の付け替えは、まとめでなければ `?5` を変えて保存する。古い版・移り先の人物がいない・観測日時が未来なら0件で、原稿を端末に残す。
 
 ```sql
-INSERT INTO note_history(owner_id, note_id, version, markdown, saved_at)
-SELECT owner_id, id, version, markdown, updated_at FROM notes
-WHERE owner_id = ?1 AND id = ?2 AND version = ?3 AND edit_group <> ?4 AND markdown <> ?5 AND deleted_at IS NULL;
-
-UPDATE notes SET edit_group = CASE WHEN markdown <> ?5 THEN ?4 ELSE edit_group END,
-  markdown = ?5, updated_at = ?6, player_id = ?7, venue_id = ?8, session_id = ?9,
-  is_summary = ?10, encounter_id = ?11, observed_at = ?12, version = version + 1
+UPDATE player_notes SET markdown = ?4, player_id = ?5, observed_at = ?6,
+  updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER), version = version + 1
 WHERE owner_id = ?1 AND id = ?2 AND version = ?3 AND deleted_at IS NULL
-RETURNING version, updated_at;
+  AND (player_id = ?5 OR (is_summary = 0 AND EXISTS (
+    SELECT 1 FROM players WHERE owner_id = ?1 AND id = ?5 AND deleted_at IS NULL)))
+  AND (?6 IS NULL OR ?6 <= CAST(unixepoch('subsec') * 1000 AS INTEGER))
+RETURNING id, version, updated_at;
 ```
+
+店舗・セッションのメモは同じ形で `markdown` と `updated_at` だけを更新し、持ち主は変えない（`venue_notes` は `venue_id = ?5`、`session_notes` は `session_id = ?5` を条件にする）。

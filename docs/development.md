@@ -15,7 +15,7 @@
 人物・店舗・セッションの[共通エディター](specs/notes.md#共通エディター)に **CodeMirror 6** と [`@codemirror/lang-markdown`](https://github.com/codemirror/lang-markdown) を使う。周辺のボタンや設定画面はMantineを使う。
 
 - **理由**：書き手が選んだ空行や表の書き方を保ち、後から記法や強調のルールを試し直せることを優先する。比較デモでは、[TiptapのMarkdown変換](https://tiptap.dev/docs/editor/markdown)で見出し後の空行や表の空白が変わった。セルを直接編集できる利点より原文の保持を選ぶ。
-- **保存**：`EditorState.doc` のMarkdown原文を下書きと `notes.markdown` に使う。表示用のHTMLやエディター固有の状態は保存しない。DB・APIはエディターに依存させない。
+- **保存**：`EditorState.doc` のMarkdown原文を下書きと各メモテーブルの `markdown` に使う。表示用のHTMLやエディター固有の状態は保存しない。DB・APIはエディターに依存させない。
 - **表示**：GFMの構文を認識し、[Decoration](https://codemirror.net/examples/decoration/) でキーワードの強調と非編集箇所の整形を行う。将来の独自記法もまず原文の表示として扱う。PoCには独自記法やプラグインの仕組みを含めない。
 - **実機確認**：日本語変換中や範囲選択中に表示の切替でカーソルが飛ばないこと、表の編集を終えても入力した原文が保たれることをスマートフォンで確認する。
 
