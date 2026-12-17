@@ -29,6 +29,7 @@
 | --- | --- |
 | [セッションと同卓履歴](specs/sessions.md) | 入退卓、後日の追加・訂正、削除と復元、集計例 |
 | [同卓者とメモ](specs/notes.md) | Anonymous、人物タグ、Markdown、独自ハイライト、原稿保護 |
+| [外部の Claude からの操作（MCP）](specs/mcp.md) | 接続と承認、権限、ツール、競合時の振る舞い |
 | [DB設計案](database.md) | データの関係、制約、集計と操作例 |
 | [Web API設計案](api.md) | Loader・Action、入力と結果、競合の扱い |
 | [開発・運用方針](development.md) | CodeMirror 6とidb-keyvalの採用理由、開発時のルール |

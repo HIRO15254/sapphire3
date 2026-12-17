@@ -1,7 +1,7 @@
 import { Alert, Anchor, PasswordInput, Text, TextInput } from "@mantine/core";
 import { Link, useRouter } from "@void/react";
 import { useActionState, useState } from "react";
-import { auth } from "../src/lib/auth-client";
+import { auth, isOAuthContinuation } from "../src/lib/auth-client";
 import { ActionButton } from "../src/components/ActionButton";
 import { AuthCard } from "../src/components/AuthCard";
 import { SubmitButton } from "../src/components/SubmitButton";
@@ -24,6 +24,10 @@ export default function LoginPage() {
       });
       if (error) {
         return { error: error.message ?? "Couldn't sign in", email };
+      }
+      // MCP の承認の途中なら、認証クライアントが承認の続きへ移る。
+      if (isOAuthContinuation()) {
+        return { error: null, email };
       }
       // Transition（フォームアクション）の中なので resolveOn: "data" が必要。
       // 省略すると、画面の反映がこの処理の終了を待ち、お互いに待ち合って止まる。
@@ -73,6 +77,9 @@ export default function LoginPage() {
           const result = await auth.signIn.passkey();
           if (result?.error) {
             setPasskeyError(result.error.message ?? "Couldn't sign in with a passkey");
+            return;
+          }
+          if (isOAuthContinuation()) {
             return;
           }
           await router.visit("/", { resolveOn: "data" });

@@ -1,5 +1,6 @@
 -- sapphire3 PoC / レビュー用。アプリのマイグレーションではない。
 -- SQLite 3.42+（unixepoch の subsec）、JSON関数、外部キー有効。日時はUTCミリ秒。
+-- Better Auth が管理するテーブル（認証・パスキー・MCP の OAuth）は含めない。database.md の「Better Auth が管理するテーブル」を参照。
 PRAGMA foreign_keys = ON;
 
 -- 本人と店舗 -------------------------------------------------------------

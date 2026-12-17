@@ -5,7 +5,7 @@
 ## 共通規約
 
 - Void Pagesの `loader` は画面のpropsを返す。`[playerId]` などはパス変数。更新は `.server.ts` の `actions` に定義する。例：`POST /?join`。別のREST APIは作らない。
-- Loader・Actionは認証、`defineHandler.withValidator` による入力検証、応答を担当する。本人のデータへのアクセス、時間計算、訂正の規則は共通のサーバー処理に置く。将来のMCPにも画面遷移を持ち込まない。
+- Loader・Actionは認証、`defineHandler.withValidator` による入力検証、応答を担当する。本人のデータへのアクセス、時間計算、訂正の規則は共通のサーバー処理に置く。[MCP](specs/mcp.md)のツールも同じサーバー処理を呼び、画面遷移を持ち込まない。
 - 本人は認証結果で決める。参照先も本人に限定する。IDは文字列で新規作成時に端末で一度だけ生成する。名前で同一性を判定しない。日時はUTCミリ秒、時間量はミリ秒。`?` 付きの入力は省略可、`null` は明示的な未設定。
 - 訂正・削除・復元には対象行の `expectedVersion` を渡す。初版は1、更新時に1進める。古い版からの変更は `409`。再取得しても入力は残し、古い値を新しい版で自動送信しない。本人・ID・作成時刻・版などの管理情報は訂正対象外。
 - 一覧の `cursor` は前回の `nextCursor`。末尾は `null`。日時が同じならIDで順序を確定する。通常の更新は成功後にLoaderで最新表示に戻す。メモの自動保存は後述のとおり別扱い。
@@ -137,5 +137,21 @@
 ## 認証・エラー
 
 `/login` と設定画面からBetter Authの `/api/auth/*` を使い、メールアドレス・パスワードとパスキーを扱う。ログアウトで卓は終了しない。未認証のLoaderは `/login` へ、Actionは `401`。本人以外のIDは存在しない場合と同じ `404`。入力誤りはフィールドエラー、状態の競合は `409`。非公開ページは `Cache-Control: private, no-store`。
+
+## MCP と OAuth
+
+外部の Claude からの操作は [MCP の仕様](specs/mcp.md)に従う。画面の Loader・Action は変えない。
+
+| パス | 内容 |
+| --- | --- |
+| `POST /mcp` | MCP（Streamable HTTP、状態を持たない）。`Authorization: Bearer` のアクセストークンが必要。なければ `401` と `WWW-Authenticate: Bearer resource_metadata="…"`。`sapphire:read` がない・取り消し済みの承認も `401` / `403`。`GET` と `DELETE` は `405` |
+| `GET /.well-known/oauth-protected-resource`（`/mcp` 付きの別名も） | 保護されたリソースの情報（RFC 9728）。`resource` は `/mcp` の完全なURL |
+| `GET /.well-known/oauth-authorization-server/api/auth`、`/api/auth/.well-known/openid-configuration` | 認可サーバーの情報。発行者は `/api/auth` |
+| `/api/auth/oauth2/register`・`authorize`・`token`・`revoke` | Better Auth の OAuth。動的登録（DCR）、PKCE S256 の認可コード、リフレッシュトークンのローテーション |
+| `GET /oauth/consent` | 承認画面。署名つきの問い合わせ（`sig` を含むクエリ）で開く。未ログインならまず `/login` へ行き、ログイン後にこの画面へ戻る。Approve / Deny は `/api/auth/oauth2/consent` に送る |
+| `GET /settings/connected-apps` | 承認済みのアプリの一覧（名前、権限、承認日時） |
+| `POST /settings/connected-apps?revoke` | `clientId`。承認とそのアプリのリフレッシュトークン・アクセストークンを消す。承認がなければ `404` |
+
+`/login` はクエリに `sig` があれば承認の続きなので、ログイン後にホームではなく認可サーバーが返す先へ移る。
 
 [Void PagesのLoader](https://void.cloud/guide/pages-routing/loaders)・[Action](https://void.cloud/guide/pages-routing/actions-and-forms)・[認証](https://void.cloud/guide/auth)・[Better Authのパスキー](https://www.better-auth.com/docs/plugins/passkey)・[Reactの楽観的更新](https://react.dev/reference/react/useOptimistic)・[技術選定](development.md#技術選定)

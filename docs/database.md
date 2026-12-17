@@ -243,3 +243,21 @@ RETURNING id, version, updated_at;
 ```
 
 店舗・セッションのメモは同じ形で `markdown` と `updated_at` だけを更新し、持ち主は変えない（`venue_notes` は `venue_id = ?5`、`session_notes` は `session_id = ?5` を条件にする）。
+
+## Better Auth が管理するテーブル
+
+`user`・`session`・`account`・`verification`・`passkey` に加えて、MCP の認可のために `jwks`（トークンの署名鍵）と OAuth のテーブル（`oauthClient`・`oauthConsent`・`oauthAccessToken`・`oauthRefreshToken`・`oauthResource`・`oauthClientResource`・`oauthClientAssertion`）がある。いずれも Better Auth の設定（`auth.ts`）から `void db generate` で生成し、[DDL](database.sql)には書かない。列名はキャメルケース。業務データとは外部キーでつながず、`oauthConsent.userId` などが本人ID（`profiles.owner_id`）と同じ値になる。
+
+MCP のアクセストークンは署名つきJWTで、署名・宛先・期限だけでは取り消しを反映できない。そこで `/mcp` は毎回、トークンの本人（`sub`）とクライアント（`azp`）の承認が残っているかを確かめる。
+
+```sql
+SELECT 1 FROM oauthConsent WHERE userId = ?1 AND clientId = ?2;
+```
+
+連携の取り消しは次の3文を同じ `batch()` で実行する。最後の文が0件なら `404`。
+
+```sql
+DELETE FROM oauthAccessToken WHERE userId = ?1 AND clientId = ?2;
+DELETE FROM oauthRefreshToken WHERE userId = ?1 AND clientId = ?2;
+DELETE FROM oauthConsent WHERE userId = ?1 AND clientId = ?2;
+```

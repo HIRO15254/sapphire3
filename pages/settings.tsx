@@ -1,5 +1,5 @@
 import { Divider, Group, Paper, Stack, Text } from "@mantine/core";
-import { IconNotebook, IconTrash } from "@tabler/icons-react";
+import { IconNotebook, IconPlugConnected, IconTrash } from "@tabler/icons-react";
 import { routeUrl } from "void/routes";
 import { ColorSchemeToggle } from "../src/components/ColorSchemeToggle";
 import { PageHeader } from "../src/components/PageHeader";
@@ -29,6 +29,12 @@ export default function SettingsPage({ timezone, tags, highlights }: SettingsDat
             label="Trash"
             description="Restore deleted records"
             leftSection={<IconTrash size={20} />}
+          />
+          <RowLink
+            href={routeUrl("/settings/connected-apps")}
+            label="Connected apps"
+            description="Apps that use your records, such as Claude"
+            leftSection={<IconPlugConnected size={20} />}
           />
         </RowList>
       </Stack>
