@@ -15,6 +15,13 @@
       "when": 1797312254696,
       "tag": "20261215052414_unknown_shotgun",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797491794325,
+      "tag": "20261217071634_wild_xavin",
+      "breakpoints": true
     }
   ]
 }

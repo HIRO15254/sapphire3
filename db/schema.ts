@@ -129,78 +129,67 @@ export const encounters = sqliteTable(
   ],
 );
 
-// メモ。本文の所有先は必ず1つ。同卓は観測に任意で付く補足情報。
-export const notes = sqliteTable(
-  "notes",
+const noteColumns = () => ({
+  ownerId: text("owner_id").notNull(),
+  id: text("id").notNull(),
+  markdown: text("markdown").notNull(),
+  version: version(),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+  deletedAt: deletedAt(),
+});
+
+// 人物のメモ。まとめ（人物につき1件）と観測。
+export const playerNotes = sqliteTable(
+  "player_notes",
   {
-    ownerId: text("owner_id").notNull(),
-    id: text("id").notNull(),
-    playerId: text("player_id"),
-    venueId: text("venue_id"),
-    sessionId: text("session_id"),
+    ...noteColumns(),
+    playerId: text("player_id").notNull(),
     isSummary: integer("is_summary").notNull().default(0),
-    encounterId: text("encounter_id"),
+    // 観測日時。観測だけが持てる。未設定は NULL
     observedAt: integer("observed_at"),
-    markdown: text("markdown").notNull(),
-    version: version(),
-    editGroup: text("edit_group").notNull(),
-    createdAt: integer("created_at").notNull(),
-    updatedAt: integer("updated_at").notNull(),
-    deletedAt: deletedAt(),
   },
   (t) => [
     primaryKey({ columns: [t.ownerId, t.id] }),
     foreignKey({ columns: [t.ownerId, t.playerId], foreignColumns: [players.ownerId, players.id] }),
+    check("player_notes_summary_flag_check", sql`${t.isSummary} IN (0, 1)`),
+    check("player_notes_version_check", sql`${t.version} > 0`),
+    check("player_notes_observed_check", sql`${t.isSummary} = 0 OR ${t.observedAt} IS NULL`),
+    uniqueIndex("player_notes_summary")
+      .on(t.ownerId, t.playerId)
+      .where(sql`${t.isSummary} = 1 AND ${t.deletedAt} IS NULL`),
+    index("player_notes_player")
+      .on(t.ownerId, t.playerId, t.createdAt)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+export const venueNotes = sqliteTable(
+  "venue_notes",
+  { ...noteColumns(), venueId: text("venue_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.id] }),
     foreignKey({ columns: [t.ownerId, t.venueId], foreignColumns: [venues.ownerId, venues.id] }),
+    check("venue_notes_version_check", sql`${t.version} > 0`),
+    index("venue_notes_venue")
+      .on(t.ownerId, t.venueId, t.updatedAt)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+export const sessionNotes = sqliteTable(
+  "session_notes",
+  { ...noteColumns(), sessionId: text("session_id").notNull() },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.id] }),
     foreignKey({
       columns: [t.ownerId, t.sessionId],
       foreignColumns: [playSessions.ownerId, playSessions.id],
     }),
-    foreignKey({
-      columns: [t.ownerId, t.playerId, t.encounterId],
-      foreignColumns: [encounters.ownerId, encounters.playerId, encounters.id],
-    }),
-    check("notes_summary_flag_check", sql`${t.isSummary} IN (0, 1)`),
-    check("notes_version_check", sql`${t.version} > 0`),
-    check(
-      "notes_single_target_check",
-      sql`(${t.playerId} IS NOT NULL) + (${t.venueId} IS NOT NULL) + (${t.sessionId} IS NOT NULL) = 1`,
-    ),
-    check("notes_summary_target_check", sql`${t.isSummary} = 0 OR ${t.playerId} IS NOT NULL`),
-    check(
-      "notes_observation_check",
-      sql`(${t.encounterId} IS NULL AND ${t.observedAt} IS NULL) OR (${t.playerId} IS NOT NULL AND ${t.isSummary} = 0)`,
-    ),
-    uniqueIndex("notes_summary")
-      .on(t.ownerId, t.playerId)
-      .where(sql`${t.isSummary} = 1 AND ${t.deletedAt} IS NULL`),
-    index("notes_player")
-      .on(t.ownerId, t.playerId, t.createdAt)
-      .where(sql`${t.playerId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
-    index("notes_venue")
-      .on(t.ownerId, t.venueId)
-      .where(sql`${t.venueId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
-    index("notes_session")
-      .on(t.ownerId, t.sessionId)
-      .where(sql`${t.sessionId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
-    index("notes_encounter")
-      .on(t.ownerId, t.encounterId)
-      .where(sql`${t.encounterId} IS NOT NULL`),
-  ],
-);
-
-export const noteHistory = sqliteTable(
-  "note_history",
-  {
-    ownerId: text("owner_id").notNull(),
-    noteId: text("note_id").notNull(),
-    version: integer("version").notNull(),
-    markdown: text("markdown").notNull(),
-    savedAt: integer("saved_at").notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.ownerId, t.noteId, t.version] }),
-    foreignKey({ columns: [t.ownerId, t.noteId], foreignColumns: [notes.ownerId, notes.id] }),
+    check("session_notes_version_check", sql`${t.version} > 0`),
+    index("session_notes_session")
+      .on(t.ownerId, t.sessionId, t.updatedAt)
+      .where(sql`${t.deletedAt} IS NULL`),
   ],
 );
 
