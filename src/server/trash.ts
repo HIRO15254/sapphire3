@@ -11,7 +11,9 @@ const tables: Record<TrashKind, Parameters<typeof rejectNoChange>[0]> = {
   session: "play_sessions",
   player: "players",
   encounter: "encounters",
-  note: "notes",
+  playerNote: "player_notes",
+  venueNote: "venue_notes",
+  sessionNote: "session_notes",
   tag: "tags",
 };
 const now = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
@@ -60,14 +62,16 @@ export async function listTrash(
       FROM encounters e JOIN players p ON p.owner_id = e.owner_id AND p.id = e.player_id
       JOIN play_sessions s ON s.owner_id = e.owner_id AND s.id = e.session_id
       JOIN venues v ON v.owner_id = s.owner_id AND v.id = s.venue_id WHERE e.owner_id = ?1 AND e.deleted_at IS NOT NULL
-    UNION ALL SELECT 'note', n.id, n.version,
-      CASE WHEN n.player_id IS NOT NULL THEN coalesce(p.name, 'Anonymous · ' || substr(p.id, 1, 6)) ELSE coalesce(v.name, sv.name) END,
-      n.deleted_at, s.started_at, NULL, s.id, NULL, 0, substr(n.markdown, 1, 80)
-      FROM notes n LEFT JOIN players p ON p.owner_id = n.owner_id AND p.id = n.player_id
-      LEFT JOIN encounters e ON e.owner_id = n.owner_id AND e.id = n.encounter_id
-      LEFT JOIN venues v ON v.owner_id = n.owner_id AND v.id = n.venue_id
-      LEFT JOIN play_sessions s ON s.owner_id = n.owner_id AND s.id = n.session_id
-      LEFT JOIN venues sv ON sv.owner_id = s.owner_id AND sv.id = s.venue_id
+    UNION ALL SELECT 'playerNote', n.id, n.version, coalesce(p.name, 'Anonymous · ' || substr(p.id, 1, 6)),
+      n.deleted_at, NULL, NULL, NULL, NULL, 0, substr(n.markdown, 1, 80)
+      FROM player_notes n JOIN players p ON p.owner_id = n.owner_id AND p.id = n.player_id
+      WHERE n.owner_id = ?1 AND n.deleted_at IS NOT NULL
+    UNION ALL SELECT 'venueNote', n.id, n.version, v.name, n.deleted_at, NULL, NULL, NULL, NULL, 0, substr(n.markdown, 1, 80)
+      FROM venue_notes n JOIN venues v ON v.owner_id = n.owner_id AND v.id = n.venue_id
+      WHERE n.owner_id = ?1 AND n.deleted_at IS NOT NULL
+    UNION ALL SELECT 'sessionNote', n.id, n.version, v.name, n.deleted_at, s.started_at, NULL, s.id, NULL, 0, substr(n.markdown, 1, 80)
+      FROM session_notes n JOIN play_sessions s ON s.owner_id = n.owner_id AND s.id = n.session_id
+      JOIN venues v ON v.owner_id = s.owner_id AND v.id = s.venue_id
       WHERE n.owner_id = ?1 AND n.deleted_at IS NOT NULL
     ), trash AS (SELECT * FROM basic UNION ALL SELECT * FROM timed)
     SELECT * FROM trash WHERE ?2 IS NULL OR deletedAt < ?2 OR (deletedAt = ?2 AND (kind < ?3 OR (kind = ?3 AND id < ?4)))

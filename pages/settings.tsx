@@ -19,9 +19,9 @@ export default function SettingsPage({ timezone, tags, highlights }: SettingsDat
         <PageHeader title="Settings" />
         <RowList>
           <RowLink
-            href={routeUrl("/notes")}
-            label="All notes"
-            description="Saved notes and drafts on this device"
+            href={routeUrl("/settings/drafts")}
+            label="Drafts on this device"
+            description="Notes not yet saved to the server"
             leftSection={<IconNotebook size={20} />}
           />
           <RowLink

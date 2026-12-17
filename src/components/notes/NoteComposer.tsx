@@ -1,18 +1,18 @@
-import { Alert, Anchor, Button, Select, Stack, Text, TextInput } from "@mantine/core";
-import { action, Link, useRouter, useShared } from "@void/react";
+import { Alert, Anchor, Button, Stack, Text, TextInput } from "@mantine/core";
+import { action, Link, useShared } from "@void/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { routeUrl } from "void/routes";
 import { actionErrorMessage } from "../../lib/action-error";
 import { drafts } from "../../lib/drafts";
+import { noteUrl } from "../../lib/note-target";
 import type { Draft } from "../../lib/drafts";
-import { newId } from "../../shared/ids";
 import { fromLocalInput, toLocalInput } from "../../shared/time";
 import { NoteEditor } from "../editor/NoteEditor";
 import { getAutosave } from "./autosave";
 import type { Autosave, ServerNote } from "./autosave";
 import { SaveIndicator } from "./SaveIndicator";
 import type { NoteSaved } from "../../shared/schemas";
-import type { EncounterChoice, HighlightRule, NoteTarget } from "../../shared/types";
+import type { HighlightRule, NoteTarget } from "../../shared/types";
 
 export type NoteComposerProps = {
   /** ログイン中の本人ID。端末の下書きはこの本人のものだけを扱う。 */
@@ -24,19 +24,12 @@ export type NoteComposerProps = {
   /** 保存先（新規の初期値、または既存メモの現在の対象） */
   target: NoteTarget;
   targetLabel: string;
-  /** 観測の同卓を付け替えるときの候補。省略すると付け替えUIを出さない。 */
-  encounterChoices?: Array<EncounterChoice>;
-  /** 観測を書いているセッション（下書きに確認用として残す） */
-  sessionId?: string | null;
   highlights: Array<HighlightRule>;
   /** 表示用のタイムゾーン */
   timezone: string;
-  /**
-   * 保存先がまだ確定していない（Anonymous の入卓が送信中）。true の間は端末にだけ保存し、サーバーへ送らない。
-   * "failed" は入卓が拒否された状態。原稿を残し、「保存先を再選択」と表示する。
-   */
-  targetState?: "ready" | "pending" | "failed";
   onSaved?: (saved: NoteSaved) => void;
+  /** 新しいメモの画面用。最初の保存のあと、保存済みのメモの画面へのリンクを出す。 */
+  linkSaved?: boolean;
   autoFocus?: boolean;
   placeholder?: string;
   /**
@@ -49,7 +42,6 @@ export type NoteComposerProps = {
 
 /** 入力は常に端末の原稿を優先し、競合してもサーバー本文で上書きしない。 */
 export function NoteComposer(props: NoteComposerProps) {
-  const router = useRouter();
   const { user } = useShared();
   const [view, setView] = useState<Draft | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -72,35 +64,13 @@ export function NoteComposer(props: NoteComposerProps) {
             : null,
         createdAt: props.note?.createdAt ?? now,
         baseVersion: props.note?.version ?? null,
-        editGroup: newId(),
         generation: 0,
         status: props.note ? "saved" : "local",
-        sessionId: props.sessionId,
-        targetState: props.targetState ?? "ready",
       },
       {
         storage: drafts,
         send: async (draft) => {
-          const common = {
-            expectedUserId: draft.ownerId,
-            target: draft.target,
-            observedAt: draft.observedAt,
-            markdown: draft.markdown,
-            editGroup: draft.editGroup,
-          };
-          const reply =
-            draft.baseVersion === null
-              ? await action("/notes/new?create", {
-                  data: {
-                    ...common,
-                    id: draft.noteId,
-                    createdAt: draft.createdAt,
-                  },
-                })
-              : await action("/notes/[noteId]?save", {
-                  params: { noteId: draft.noteId },
-                  data: { ...common, expectedVersion: draft.baseVersion },
-                });
+          const reply = await sendDraft(draft);
           if (!reply.ok) {
             return {
               ok: false,
@@ -123,17 +93,13 @@ export function NoteComposer(props: NoteComposerProps) {
     }
   });
   const connect = useEffectEvent((instance: Autosave) =>
-    instance.attach(
-      {
-        changed: (draft, message) => {
-          setView(draft);
-          setWarning(message);
-        },
-        saved,
+    instance.attach({
+      changed: (draft, message) => {
+        setView(draft);
+        setWarning(message);
       },
-      props.targetState ?? "ready",
-      newId(),
-    ),
+      saved,
+    }),
   );
   useEffect(() => {
     if (user?.id !== props.ownerId) {
@@ -155,22 +121,13 @@ export function NoteComposer(props: NoteComposerProps) {
   }, [props.ownerId, props.noteId, user?.id]);
 
   useEffect(() => {
-    controller.current?.setTargetState(props.targetState ?? "ready");
-    if (props.targetState === "ready") {
-      void controller.current?.flush();
-    }
-  }, [props.targetState]);
-
-  useEffect(() => {
     const before = previousTarget.current;
     previousTarget.current = props.target;
     const instance = controller.current;
     // 再マウント時の古いLoader値では、保持中の保存先を巻き戻さない。
     if (
       instance &&
-      (before.kind !== props.target.kind ||
-        before.targetId !== props.target.targetId ||
-        before.encounterId !== props.target.encounterId)
+      (before.kind !== props.target.kind || before.targetId !== props.target.targetId)
     ) {
       instance.edit({ target: props.target, targetLabel: props.targetLabel });
     }
@@ -221,44 +178,20 @@ export function NoteComposer(props: NoteComposerProps) {
           {view.message}
         </Alert>
       )}
-      {view?.targetState === "failed" && (
-        <Alert color="orange" mx={inset}>
-          Choose where to save this again. You can pick the player again from the drafts in your
-          notes list.
-        </Alert>
-      )}
       {target.kind === "observation" && (
-        <>
-          <TextInput
-            type="datetime-local"
-            label="Observed at"
-            disabled={!view}
-            value={
-              view && view.observedAt !== null ? toLocalInput(view.observedAt, props.timezone) : ""
-            }
-            onChange={(event) =>
-              controller.current?.edit({
-                observedAt: fromLocalInput(event.currentTarget.value, props.timezone),
-              })
-            }
-          />
-          {props.encounterChoices && (
-            <Select
-              label="Encounter"
-              placeholder="Choose an encounter"
-              clearable
-              disabled={!view}
-              data={props.encounterChoices.map((choice) => ({
-                value: choice.id,
-                label: choice.label,
-              }))}
-              value={target.encounterId ?? null}
-              onChange={(encounterId) =>
-                controller.current?.edit({ target: { ...target, encounterId } })
-              }
-            />
-          )}
-        </>
+        <TextInput
+          type="datetime-local"
+          label="Observed at"
+          disabled={!view}
+          value={
+            view && view.observedAt !== null ? toLocalInput(view.observedAt, props.timezone) : ""
+          }
+          onChange={(event) =>
+            controller.current?.edit({
+              observedAt: fromLocalInput(event.currentTarget.value, props.timezone),
+            })
+          }
+        />
       )}
       <NoteEditor
         value={view?.markdown ?? props.note?.markdown ?? ""}
@@ -274,8 +207,8 @@ export function NoteComposer(props: NoteComposerProps) {
       />
       {view?.status === "review" &&
         (props.compact ? (
-          <Anchor component={Link} size="sm" href={routeUrl("/notes")} mx={inset} mb="xs">
-            Autosave stopped. Review it in the drafts in your notes list
+          <Anchor component={Link} size="sm" href={routeUrl("/settings/drafts")} mx={inset} mb="xs">
+            Autosave stopped. Review it in the drafts on this device
           </Anchor>
         ) : (
           <Stack gap="xs">
@@ -302,18 +235,61 @@ export function NoteComposer(props: NoteComposerProps) {
             )}
           </Stack>
         ))}
-      {view &&
-        view.baseVersion !== null &&
-        !props.compact &&
-        (router.path === "/" || router.path === "/notes/new") && (
-          <Anchor
-            component={Link}
-            size="sm"
-            href={routeUrl("/notes/[noteId]", { params: { noteId: props.noteId } })}
-          >
-            Open saved note
-          </Anchor>
-        )}
+      {props.linkSaved && view && view.baseVersion !== null && (
+        <Anchor component={Link} size="sm" href={noteUrl(view.target, props.noteId)}>
+          Open saved note
+        </Anchor>
+      )}
     </Stack>
   );
+}
+
+/** 原稿を、保存先の持ち主の下のメモの Action へ送る。初版は作成、それ以降は保存。 */
+function sendDraft(draft: Draft) {
+  const common = {
+    expectedUserId: draft.ownerId,
+    target: draft.target,
+    observedAt: draft.observedAt,
+    markdown: draft.markdown,
+  };
+  const created = { ...common, id: draft.noteId, createdAt: draft.createdAt };
+  const noteId = draft.noteId;
+  const targetId = draft.target.targetId;
+  if (draft.baseVersion === null) {
+    switch (draft.target.kind) {
+      case "venue":
+        return action("/venues/[venueId]/notes/new?create", {
+          params: { venueId: targetId },
+          data: created,
+        });
+      case "session":
+        return action("/sessions/[sessionId]/notes/new?create", {
+          params: { sessionId: targetId },
+          data: created,
+        });
+      default:
+        return action("/players/[playerId]/notes/new?create", {
+          params: { playerId: targetId },
+          data: created,
+        });
+    }
+  }
+  const saved = { ...common, expectedVersion: draft.baseVersion };
+  switch (draft.target.kind) {
+    case "venue":
+      return action("/venues/[venueId]/notes/[noteId]?save", {
+        params: { venueId: targetId, noteId },
+        data: saved,
+      });
+    case "session":
+      return action("/sessions/[sessionId]/notes/[noteId]?save", {
+        params: { sessionId: targetId, noteId },
+        data: saved,
+      });
+    default:
+      return action("/players/[playerId]/notes/[noteId]?save", {
+        params: { playerId: targetId, noteId },
+        data: saved,
+      });
+  }
 }

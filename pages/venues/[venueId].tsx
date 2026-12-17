@@ -12,6 +12,7 @@ import { Sheet } from "../../src/components/Sheet";
 import { SubmitButton } from "../../src/components/SubmitButton";
 import { actionErrorMessage } from "../../src/lib/action-error";
 import { attempt } from "../../src/lib/attempt";
+import { newNoteUrl, noteUrl } from "../../src/lib/note-target";
 import { formString } from "../../src/lib/form-data";
 import { formatDateTime } from "../../src/shared/time";
 import type { Props } from "./[venueId].server";
@@ -60,7 +61,7 @@ function VenueDetailPage({ venue, notes }: Props) {
         action={
           <Button
             component={Link}
-            href={routeUrl("/notes/new", { query: { kind: "venue", targetId: venue.id } })}
+            href={newNoteUrl({ kind: "venue", targetId: venue.id })}
             size="sm"
             leftSection={<IconEdit size={16} />}
           >
@@ -75,7 +76,7 @@ function VenueDetailPage({ venue, notes }: Props) {
             {notes.items.map((note) => (
               <RowLink
                 key={note.id}
-                href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
+                href={noteUrl(note.target, note.id)}
                 label={note.excerpt || "No content"}
                 description={`Updated ${formatDateTime(note.updatedAt, timezone)} · Created ${formatDateTime(note.createdAt, timezone)}`}
               />

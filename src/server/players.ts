@@ -114,18 +114,17 @@ type ObservationRow = {
   id: string;
   version: number;
   markdown: string;
-  encounterId: string | null;
   observedAt: number | null;
   createdAt: number;
   updatedAt: number;
 };
 const observationSelect =
-  "SELECT id,version,markdown,encounter_id AS encounterId,observed_at AS observedAt,created_at AS createdAt,updated_at AS updatedAt FROM notes";
+  "SELECT id,version,markdown,observed_at AS observedAt,created_at AS createdAt,updated_at AS updatedAt FROM player_notes";
 function observation(row: ObservationRow, playerId: string, label: string): NoteListItem {
   return {
     id: row.id,
     version: row.version,
-    target: { kind: "observation", targetId: playerId, encounterId: row.encounterId },
+    target: { kind: "observation", targetId: playerId },
     targetLabel: label,
     excerpt: row.markdown.slice(0, 80),
     observedAt: row.observedAt,
@@ -150,7 +149,7 @@ export async function getPlayerDetail(
     listTags(ownerId),
     tagIds(ownerId, playerId),
     first<SummaryRef>(
-      "SELECT id,version,markdown FROM notes WHERE owner_id=?1 AND player_id=?2 AND is_summary=1 AND deleted_at IS NULL",
+      "SELECT id,version,markdown FROM player_notes WHERE owner_id=?1 AND player_id=?2 AND is_summary=1 AND deleted_at IS NULL",
       ownerId,
       playerId,
     ),
@@ -186,7 +185,7 @@ export async function getPlayerDetail(
       nextCursor = btoa(encodeURIComponent(JSON.stringify({ time: last.createdAt, id: last.id })));
     }
   } else {
-    const rows = await all<Omit<EncounterRow, "notes">>(
+    const rows = await all<EncounterRow>(
       `SELECT e.id,e.version,e.session_id AS sessionId,v.name AS venueName,e.player_id AS playerId,
       p.name AS playerName,e.joined_at AS joinedAt,e.left_at AS leftAt,coalesce(e.left_at,s.ended_at) AS effectiveLeftAt,
       coalesce(e.left_at,s.ended_at,?5)-e.joined_at AS durationMs,e.clue,e.seat
@@ -206,27 +205,7 @@ export async function getPlayerDetail(
     if (rows.length > 50 && last) {
       nextCursor = btoa(encodeURIComponent(JSON.stringify({ time: last.joinedAt, id: last.id })));
     }
-    const notes = page.length
-      ? await all<ObservationRow>(
-          `${observationSelect} WHERE owner_id=?1 AND deleted_at IS NULL AND encounter_id IN (SELECT value FROM json_each(?2)) ORDER BY created_at DESC,id DESC`,
-          ownerId,
-          JSON.stringify(page.map((row) => row.id)),
-        )
-      : [];
-    const byEncounter = new Map<string, Array<NoteListItem>>();
-    for (const row of notes) {
-      if (!row.encounterId) {
-        continue;
-      }
-      const item = observation(row, playerId, label);
-      const list = byEncounter.get(row.encounterId);
-      if (list) {
-        list.push(item);
-      } else {
-        byEncounter.set(row.encounterId, [item]);
-      }
-    }
-    encounters = page.map((row) => ({ ...row, notes: byEncounter.get(row.id) ?? [] }));
+    encounters = page;
   }
   return {
     player,

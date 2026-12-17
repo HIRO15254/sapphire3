@@ -1,7 +1,6 @@
-import { Alert, Select, Stack, TextInput, Textarea, Text, Anchor } from "@mantine/core";
-import { action, Link } from "@void/react";
+import { Alert, Select, Stack, TextInput, Textarea, Text } from "@mantine/core";
+import { action } from "@void/react";
 import { useActionState, useState } from "react";
-import { routeUrl } from "void/routes";
 import { SubmitButton } from "../SubmitButton";
 import { actionErrorMessage } from "../../lib/action-error";
 import { attempt } from "../../lib/attempt";
@@ -321,19 +320,9 @@ export function EncounterForm({
               ]}
             />
             <Text size="sm">
-              Changing the player moves only the observations below. The summary and tags stay.
+              Changing the player doesn&apos;t move any notes. The summary, observations, and tags
+              stay with the original player.
             </Text>
-            {encounter.notes.length === 0 && <Text size="sm">No linked observations.</Text>}
-            {encounter.notes.map((note) => (
-              <Anchor
-                key={note.id}
-                size="sm"
-                component={Link}
-                href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
-              >
-                {note.excerpt || "No content"}
-              </Anchor>
-            ))}
           </>
         )}
         <SubmitButton fullWidth>{encounter ? "Save correction" : "Add encounter"}</SubmitButton>

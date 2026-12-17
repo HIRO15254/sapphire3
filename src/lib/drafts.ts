@@ -12,11 +12,8 @@ export type Draft = {
   observedAt: number | null;
   createdAt: number;
   baseVersion: number | null;
-  editGroup: string;
   generation: number;
   status: DraftStatus;
-  sessionId?: string | null;
-  targetState: "ready" | "pending" | "failed";
   message?: string;
 };
 
@@ -39,15 +36,7 @@ export const drafts: DraftStorage = {
     const draft = await get<Draft>([ownerId, noteId], draftStore());
     return draft?.ownerId === ownerId ? draft : undefined;
   },
-  put: (draft) =>
-    set(
-      [draft.ownerId, draft.noteId],
-      {
-        ...draft,
-        targetState: draft.targetState === "pending" ? "ready" : draft.targetState,
-      },
-      draftStore(),
-    ),
+  put: (draft) => set([draft.ownerId, draft.noteId], draft, draftStore()),
   remove: (ownerId, noteId) => del([ownerId, noteId], draftStore()),
   async list(ownerId) {
     const allKeys = await keys(draftStore());

@@ -21,6 +21,7 @@ import { Section } from "../../src/components/Section";
 import { Sheet } from "../../src/components/Sheet";
 import { EncounterForm, SessionCorrection } from "../../src/components/sessions/SessionForms";
 import { SessionPeriod } from "../../src/components/sessions/SessionPeriod";
+import { newNoteUrl, noteUrl } from "../../src/lib/note-target";
 import { playerLabel } from "../../src/shared/player-label";
 import { formatDateTime, formatDuration } from "../../src/shared/time";
 import type { EncounterRow } from "../../src/shared/types";
@@ -59,17 +60,6 @@ function EncounterItem({
           {encounter.seat !== null && ` · Seat ${encounter.seat}`}
         </Text>
         {encounter.clue && <Text size="xs">Clue: {encounter.clue}</Text>}
-        {encounter.notes.map((note) => (
-          <Anchor
-            key={note.id}
-            component={Link}
-            href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
-            size="sm"
-            lineClamp={2}
-          >
-            {note.excerpt || "No content"}
-          </Anchor>
-        ))}
       </Stack>
       <ActionIcon
         variant="default"
@@ -158,7 +148,7 @@ export default function SessionPage(detail: Props) {
         action={
           <Button
             component={Link}
-            href={routeUrl("/notes/new", { query: { kind: "session", targetId: session.id } })}
+            href={newNoteUrl({ kind: "session", targetId: session.id })}
             size="sm"
             leftSection={<IconEdit size={16} />}
           >
@@ -173,7 +163,7 @@ export default function SessionPage(detail: Props) {
             {detail.notes.map((note) => (
               <RowLink
                 key={note.id}
-                href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
+                href={noteUrl(note.target, note.id)}
                 label={note.excerpt || "No content"}
                 description={`Updated ${formatDateTime(note.updatedAt, timezone)}`}
               />

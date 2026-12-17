@@ -23,10 +23,8 @@ function initial(): Draft {
     observedAt: 100,
     createdAt: 100,
     baseVersion: null,
-    editGroup: "編集",
     generation: 0,
     status: "local",
-    targetState: "ready",
   };
 }
 function setup(send: (draft: Draft) => Promise<SaveReply>, draft = initial()) {
@@ -110,7 +108,7 @@ describe("端末の下書きと自動保存", () => {
     };
     const oldView = vi.fn();
     const original = getAutosave(draft, { storage: t.storage, send });
-    const detach = original.attach({ changed: oldView }, "ready", "編集1");
+    const detach = original.attach({ changed: oldView });
     await original.initialize(null);
     original.edit({ markdown: "最初の原文" });
     const pending = original.flush();
@@ -118,7 +116,7 @@ describe("端末の下書きと自動保存", () => {
     detach();
     const callsAtDetach = oldView.mock.calls.length;
     const reused = getAutosave(draft, { storage: t.storage, send });
-    const detachNext = reused.attach({ changed() {} }, "ready", "編集2");
+    const detachNext = reused.attach({ changed() {} });
     await reused.initialize({
       version: 1,
       markdown: "古い画面の本文",
@@ -157,10 +155,9 @@ describe("端末の下書きと自動保存", () => {
     });
     const instance = getAutosave(draft, { storage: t.storage, send });
     const changed = vi.fn();
-    const detach = instance.attach({ changed }, "pending", "編集");
+    const detach = instance.attach({ changed });
     await instance.initialize(null);
     instance.edit({ markdown: "閉じる直前の原文" });
-    await instance.flush();
     expect(send).not.toHaveBeenCalled();
     detach();
     const count = changed.mock.calls.length;
@@ -367,37 +364,6 @@ describe("端末の下書きと自動保存", () => {
     }
   });
 
-  it("過去のpending下書きも一覧から開けば送信し、保存先がなければ原稿を残す", async () => {
-    const send = vi.fn(async (): Promise<SaveReply> => ({
-      ok: false,
-      status: 404,
-      message: "人物が見つかりません",
-    }));
-    const t = setup(send);
-    await t.storage.put({ ...initial(), targetState: "pending", markdown: "未確定だった観測" });
-    await t.autosave.restore(null);
-    await t.autosave.flush();
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(t.stored()?.targetState).toBe("ready");
-    expect(t.stored()?.markdown).toBe("未確定だった観測");
-    expect(t.autosave.draft.status).toBe("review");
-    expect(t.autosave.draft.message).toBe("人物が見つかりません");
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("保存先が未確定の間は端末にだけ残し、確定したら送る", async () => {
-    const send = vi.fn(async () => success(1));
-    const t = setup(send, { ...initial(), targetState: "pending" });
-    t.autosave.edit({ markdown: "仮登録中の観測" });
-    await t.autosave.flush();
-    expect(send).not.toHaveBeenCalled();
-    expect(t.stored()?.markdown).toBe("仮登録中の観測");
-    expect(t.stored()?.targetState).toBe("ready");
-    t.autosave.setTargetState("ready");
-    await t.autosave.flush();
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
   it("後続の編集にも直前に返された版を使う", async () => {
     const seen: Array<number | null> = [];
     const t = setup(
@@ -445,16 +411,13 @@ describe("端末の下書きと自動保存", () => {
         return [];
       },
     };
-    const autosave = new Autosave(
-      { ...draft, targetState: "pending" },
-      {
-        storage,
-        send: async () => success(1),
-        changed(_value, message) {
-          warning = message;
-        },
+    const autosave = new Autosave(draft, {
+      storage,
+      send: async () => success(1),
+      changed(_value, message) {
+        warning = message;
       },
-    );
+    });
     autosave.edit({ markdown: "コピーして守る原文" });
     await Promise.resolve();
     await Promise.resolve();

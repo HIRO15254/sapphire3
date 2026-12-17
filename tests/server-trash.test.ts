@@ -31,7 +31,7 @@ describe("削除と復元", () => {
       id,
     );
     await run(
-      "INSERT INTO notes (owner_id, id, player_id, encounter_id, markdown, edit_group, created_at, updated_at) VALUES (?1, 'n', 'p', 'e', '観測本文', 'g', 1, 1)",
+      "INSERT INTO player_notes (owner_id, id, player_id, markdown, created_at, updated_at) VALUES (?1, 'n', 'p', '観測本文', 1, 1)",
       id,
     );
     return id;
@@ -44,7 +44,7 @@ describe("削除と復元", () => {
     expect(await all("SELECT deleted_at FROM encounters WHERE owner_id = ?1", id)).toEqual([
       { deleted_at: null },
     ]);
-    expect(await all("SELECT markdown FROM notes WHERE owner_id = ?1", id)).toEqual([
+    expect(await all("SELECT markdown FROM player_notes WHERE owner_id = ?1", id)).toEqual([
       { markdown: "観測本文" },
     ]);
     const trash = await listTrash(id, null, "UTC");
@@ -227,7 +227,7 @@ describe("削除と復元", () => {
     }
   });
 
-  it("人物・店舗・タグ・メモも復元でき、削除済みメモの表示に対象と本文を含む", async () => {
+  it("人物・店舗・タグも復元でき、人物の削除で同卓の退席時刻だけが決まる", async () => {
     const id = await setup(null);
     await run("INSERT INTO tags (owner_id, id, name, color) VALUES (?1, 't', 'タグ', 'red')", id);
     await deleteRecord(id, { kind: "player", id: "p", expectedVersion: 1 });
@@ -238,16 +238,83 @@ describe("削除と復元", () => {
     expect(departures[0]?.left_at).toBeGreaterThan(2000);
     await deleteRecord(id, { kind: "venue", id: "v", expectedVersion: 1 });
     await deleteRecord(id, { kind: "tag", id: "t", expectedVersion: 1 });
-    await deleteRecord(id, { kind: "note", id: "n", expectedVersion: 1 });
-    expect((await listTrash(id, null, "UTC")).items.find((row) => row.kind === "note")?.label).toBe(
-      "相手 / 観測本文",
-    );
     await restoreRecord(id, { kind: "player", id: "p", expectedVersion: 2 });
     await restoreRecord(id, { kind: "venue", id: "v", expectedVersion: 2 });
     await restoreRecord(id, { kind: "tag", id: "t", expectedVersion: 2 });
-    await restoreRecord(id, { kind: "note", id: "n", expectedVersion: 2 });
     expect((await listTrash(id, null, "UTC")).items).toEqual([]);
     expect(await all("SELECT left_at FROM encounters WHERE owner_id = ?1", id)).toEqual(departures);
+  });
+
+  it("人物・店舗・セッションのメモをそれぞれ削除・復元でき、一覧にその種別で出る", async () => {
+    const id = await setup();
+    await run(
+      "INSERT INTO venue_notes (owner_id, id, venue_id, markdown, created_at, updated_at) VALUES (?1, 'vn', 'v', '店のメモ', 1, 1)",
+      id,
+    );
+    await run(
+      "INSERT INTO session_notes (owner_id, id, session_id, markdown, created_at, updated_at) VALUES (?1, 'sn', 's', 'セッションのメモ', 1, 1)",
+      id,
+    );
+    await deleteRecord(id, { kind: "playerNote", id: "n", expectedVersion: 1 });
+    await deleteRecord(id, { kind: "venueNote", id: "vn", expectedVersion: 1 });
+    await deleteRecord(id, { kind: "sessionNote", id: "sn", expectedVersion: 1 });
+    const trash = await listTrash(id, null, "UTC");
+    expect(trash.items.find((row) => row.kind === "playerNote")).toMatchObject({
+      id: "n",
+      version: 2,
+      label: "相手 / 観測本文",
+    });
+    expect(trash.items.find((row) => row.kind === "venueNote")).toMatchObject({
+      id: "vn",
+      version: 2,
+      label: "店 / 店のメモ",
+    });
+    expect(trash.items.find((row) => row.kind === "sessionNote")).toMatchObject({
+      id: "sn",
+      version: 2,
+      label: "店 1970/01/01 00:00 / セッションのメモ",
+    });
+    expect(trash.items).toHaveLength(3);
+    for (const table of ["player_notes", "venue_notes", "session_notes"]) {
+      const rows = await all<{ deleted_at: number | null }>(
+        `SELECT deleted_at FROM ${table} WHERE owner_id = ?1`,
+        id,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.deleted_at).not.toBeNull();
+    }
+    await restoreRecord(id, { kind: "playerNote", id: "n", expectedVersion: 2 });
+    await restoreRecord(id, { kind: "venueNote", id: "vn", expectedVersion: 2 });
+    await restoreRecord(id, { kind: "sessionNote", id: "sn", expectedVersion: 2 });
+    expect((await listTrash(id, null, "UTC")).items).toEqual([]);
+    expect(await all("SELECT deleted_at FROM player_notes WHERE owner_id = ?1", id)).toEqual([
+      { deleted_at: null },
+    ]);
+    expect(await all("SELECT deleted_at FROM venue_notes WHERE owner_id = ?1", id)).toEqual([
+      { deleted_at: null },
+    ]);
+    expect(await all("SELECT deleted_at FROM session_notes WHERE owner_id = ?1", id)).toEqual([
+      { deleted_at: null },
+    ]);
+  });
+
+  it("まとめが2件になる復元は409で、削除状態を保つ", async () => {
+    const id = await setup();
+    await run(
+      "INSERT INTO player_notes (owner_id, id, player_id, is_summary, markdown, created_at, updated_at) VALUES (?1, 'sum1', 'p', 1, 'まとめ1', 1, 1)",
+      id,
+    );
+    await deleteRecord(id, { kind: "playerNote", id: "sum1", expectedVersion: 1 });
+    await run(
+      "INSERT INTO player_notes (owner_id, id, player_id, is_summary, markdown, created_at, updated_at) VALUES (?1, 'sum2', 'p', 1, 'まとめ2', 1, 1)",
+      id,
+    );
+    await expect(
+      restoreRecord(id, { kind: "playerNote", id: "sum1", expectedVersion: 2 }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await listTrash(id, null, "UTC")).items.map((row) => row.id)).toEqual(["sum1"]);
+    await deleteRecord(id, { kind: "playerNote", id: "sum2", expectedVersion: 1 });
+    await restoreRecord(id, { kind: "playerNote", id: "sum1", expectedVersion: 2 });
   });
 
   it("削除日時が同じでも種別とIDを含むカーソルで続きが読める", async () => {

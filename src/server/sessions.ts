@@ -20,7 +20,6 @@ import type {
   SessionSummary,
   TablePlayer,
 } from "../shared/types";
-import { playerLabel } from "../shared/player-label";
 import { formatDateTime } from "../shared/time";
 import { all, batch, first, run, stmt, violationOf } from "./d1";
 import { conflict, notFound, rejectNoChange } from "./errors";
@@ -499,7 +498,7 @@ export async function getSessionDetail(
   if (!clock) {
     throw new Error("Could not get the server time");
   }
-  const encounters = await all<Omit<EncounterRow, "notes">>(
+  const encounters = await all<EncounterRow>(
     `SELECT e.id, e.version, e.session_id AS sessionId, v.name AS venueName,
     e.player_id AS playerId, p.name AS playerName, e.joined_at AS joinedAt, e.left_at AS leftAt,
     coalesce(e.left_at, s.ended_at) AS effectiveLeftAt, coalesce(e.left_at, s.ended_at, ?3) - e.joined_at AS durationMs, e.clue, e.seat
@@ -511,42 +510,19 @@ export async function getSessionDetail(
     sessionId,
     clock.asOf,
   );
-  type NoteRow = {
+  const notes = await all<{
     id: string;
     version: number;
-    playerId: string | null;
-    playerName: string | null;
-    encounterId: string | null;
-    clue: string | null;
     excerpt: string;
-    observedAt: number | null;
     createdAt: number;
     updatedAt: number;
-  };
-  const rows = await all<NoteRow>(
-    `SELECT n.id, n.version, n.player_id AS playerId, p.name AS playerName, n.encounter_id AS encounterId,
-    e.clue, substr(n.markdown, 1, 80) AS excerpt, n.observed_at AS observedAt, n.created_at AS createdAt, n.updated_at AS updatedAt
-    FROM notes n LEFT JOIN encounters e ON e.owner_id = n.owner_id AND e.id = n.encounter_id
-    LEFT JOIN players p ON p.owner_id = n.owner_id AND p.id = n.player_id
-    WHERE n.owner_id = ?1 AND n.deleted_at IS NULL AND (n.session_id = ?2 OR e.session_id = ?2)
-    ORDER BY n.updated_at DESC, n.id DESC`,
+  }>(
+    `SELECT id, version, substr(markdown, 1, 80) AS excerpt, created_at AS createdAt, updated_at AS updatedAt
+    FROM session_notes WHERE owner_id = ?1 AND session_id = ?2 AND deleted_at IS NULL
+    ORDER BY updated_at DESC, id DESC`,
     ownerId,
     sessionId,
   );
-  const noteItem = (row: NoteRow): NoteListItem => ({
-    id: row.id,
-    version: row.version,
-    target: row.playerId
-      ? { kind: "observation", targetId: row.playerId, encounterId: row.encounterId }
-      : { kind: "session", targetId: sessionId },
-    targetLabel: row.playerId
-      ? playerLabel(row.playerName, row.playerId)
-      : `${session.venueName} ${formatDateTime(session.startedAt, timezone)}`,
-    excerpt: row.excerpt,
-    observedAt: row.observedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  });
   const [venues, candidates, otherSessions] = await Promise.all([
     listVenues(ownerId),
     listPlayers(ownerId, { limit: 200 }),
@@ -558,11 +534,13 @@ export async function getSessionDetail(
   ]);
   return {
     session,
-    encounters: encounters.map((encounter) => ({
-      ...encounter,
-      notes: rows.filter((row) => row.encounterId === encounter.id).map(noteItem),
+    encounters,
+    notes: notes.map((row): NoteListItem => ({
+      ...row,
+      target: { kind: "session", targetId: sessionId },
+      targetLabel: `${session.venueName} ${formatDateTime(session.startedAt, timezone)}`,
+      observedAt: null,
     })),
-    notes: rows.filter((row) => row.playerId === null).map(noteItem),
     asOf: clock.asOf,
     venues,
     candidates: candidates.items,

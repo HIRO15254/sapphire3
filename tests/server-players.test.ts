@@ -93,7 +93,7 @@ describe("人物とタグ", () => {
       durationMs: 5000,
     });
   });
-  it("人物詳細の観測・同卓もキー順でページングし、同卓の観測を取得する", async () => {
+  it("人物詳細の観測・同卓もキー順でページングし、同卓に観測を持たせない", async () => {
     const owner = await t.newOwner();
     await createPlayer(owner, { id: "p", name: "相手" });
     await createVenue(owner, { id: "v", name: "店" });
@@ -108,13 +108,14 @@ describe("人物とタグ", () => {
       owner,
     );
     await t.query(
-      `INSERT INTO notes(owner_id,id,player_id,encounter_id,markdown,edit_group,created_at,updated_at)
-      SELECT owner_id,id||'n',player_id,id,'観測','g',1000,1000 FROM encounters WHERE owner_id=?`,
+      `INSERT INTO player_notes(owner_id,id,player_id,markdown,created_at,updated_at)
+      SELECT owner_id,id||'n',player_id,'観測',1000,1000 FROM encounters WHERE owner_id=?`,
       owner,
     );
     const first = await getPlayerDetail(owner, "p", { ...options, tab: "encounters" });
     expect(first.encounters).toHaveLength(50);
-    expect(first.encounters[0]).toMatchObject({ id: "e051", notes: [{ id: "e051n" }] });
+    expect(first.encounters[0]).toMatchObject({ id: "e051" });
+    expect(first.encounters[0]).not.toHaveProperty("notes");
     const next = await getPlayerDetail(owner, "p", {
       ...options,
       tab: "encounters",
@@ -209,6 +210,7 @@ describe("人物とタグ", () => {
     for (const kind of ["summary", "observation"]) {
       await createNote(
         owner,
+        { scope: "player", targetId: "p" },
         createNoteSchema.parse({
           id: kind,
           expectedUserId: owner,
@@ -216,7 +218,6 @@ describe("人物とタグ", () => {
           markdown: kind,
           observedAt: null,
           createdAt: 1000,
-          editGroup: "g",
         }),
       );
     }

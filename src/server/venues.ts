@@ -44,7 +44,7 @@ export async function getVenueDetail(
     createdAt: number;
     updatedAt: number;
   }>(
-    `SELECT id,version,markdown,created_at AS createdAt,updated_at AS updatedAt FROM notes
+    `SELECT id,version,markdown,created_at AS createdAt,updated_at AS updatedAt FROM venue_notes
      WHERE owner_id=?1 AND venue_id=?2 AND deleted_at IS NULL
      AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id<?4))
      ORDER BY updated_at DESC,id DESC LIMIT 51`,

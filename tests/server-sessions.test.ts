@@ -183,11 +183,11 @@ describe("セッションと同卓履歴", () => {
     expect((await totals())[0]).toMatchObject({ total_ms: 3 * hour, session_count: 2 });
     await add("s", "d", "D", 19 * hour + 10 * 60_000, 19 * hour + 40 * 60_000);
     await run(
-      "INSERT INTO notes (owner_id, id, player_id, encounter_id, markdown, edit_group, created_at, updated_at) VALUES (?1, 'observation', 'D', 'd', '観測', 'g', 1, 1)",
+      "INSERT INTO player_notes (owner_id, id, player_id, markdown, created_at, updated_at) VALUES (?1, 'observation', 'D', '観測', 1, 1)",
       id,
     );
     await run(
-      "INSERT INTO notes (owner_id, id, player_id, is_summary, markdown, edit_group, created_at, updated_at) VALUES (?1, 'summary', 'D', 1, 'まとめ', 'g', 1, 1)",
+      "INSERT INTO player_notes (owner_id, id, player_id, is_summary, markdown, created_at, updated_at) VALUES (?1, 'summary', 'D', 1, 'まとめ', 1, 1)",
       id,
     );
     await correctEncounter(id, "s", {
@@ -201,15 +201,18 @@ describe("セッションと同卓履歴", () => {
       seat: null,
     });
     expect(
-      await all("SELECT id, player_id, version FROM notes WHERE owner_id = ?1 ORDER BY id", id),
+      await all(
+        "SELECT id, player_id, version FROM player_notes WHERE owner_id = ?1 ORDER BY id",
+        id,
+      ),
     ).toEqual([
-      { id: "observation", player_id: "E", version: 2 },
+      { id: "observation", player_id: "D", version: 1 },
       { id: "summary", player_id: "D", version: 1 },
     ]);
     expect((await totals()).find((row) => row.player_id === "E")?.total_ms).toBe(30 * 60_000);
   });
 
-  it("区間を別セッションに移すと観測も詳細表示で追随する", async () => {
+  it("区間を別セッションに移してもセッションのメモは元のセッションに残る", async () => {
     const id = await owner();
     await session(id);
     await session(id, "dest", 1000, 10_000);
@@ -223,11 +226,11 @@ describe("セッションと同卓履歴", () => {
       clue: null,
     });
     await run(
-      "INSERT INTO notes (owner_id, id, player_id, encounter_id, markdown, edit_group, created_at, updated_at) VALUES (?1, 'n', 'p', 'e', '本文', 'g', 1, 1)",
+      "INSERT INTO player_notes (owner_id, id, player_id, markdown, created_at, updated_at) VALUES (?1, 'n', 'p', '本文', 1, 1)",
       id,
     );
     await run(
-      "INSERT INTO notes (owner_id, id, session_id, markdown, edit_group, created_at, updated_at) VALUES (?1, 'sn', 's', 'セッション', 'g', 1, 1)",
+      "INSERT INTO session_notes (owner_id, id, session_id, markdown, created_at, updated_at) VALUES (?1, 'sn', 's', 'セッション', 1, 1)",
       id,
     );
     await correctEncounter(id, "s", {
@@ -243,9 +246,10 @@ describe("セッションと同卓履歴", () => {
     });
     expect((await getSessionDetail(id, "s", "UTC")).encounters).toEqual([]);
     const detail = await getSessionDetail(id, "dest", "UTC");
-    expect(detail.encounters[0]?.notes).toMatchObject([
-      { id: "n", targetLabel: "p", excerpt: "本文" },
-    ]);
+    expect(detail.notes).toEqual([]);
+    expect(
+      await all("SELECT player_id, version FROM player_notes WHERE owner_id = ?1", id),
+    ).toEqual([{ player_id: "p", version: 1 }]);
     expect((await getSessionDetail(id, "s", "UTC")).notes).toMatchObject([{ id: "sn" }]);
   });
 

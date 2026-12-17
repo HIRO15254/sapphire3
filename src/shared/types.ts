@@ -5,10 +5,13 @@
 
 export type NoteKind = "summary" | "observation" | "venue" | "session";
 
-/** メモの保存先。summary / observation の targetId は人物ID。encounterId は observation だけで使う。 */
-export type NoteTarget = { kind: NoteKind; targetId: string; encounterId?: string | null };
+/** メモの保存先。summary / observation の targetId は人物ID。 */
+export type NoteTarget = { kind: NoteKind; targetId: string };
 
-export type HighlightScope = "player" | "venue" | "session";
+/** メモの持ち主の種類。メモのテーブル・URL・ハイライト設定はこの単位で分かれる。 */
+export type NoteScope = "player" | "venue" | "session";
+
+export type HighlightScope = NoteScope;
 
 export type HighlightRule = {
   id: string;
@@ -45,9 +48,6 @@ export type NoteListItem = {
 };
 
 export type NoteDetail = NoteListItem & { markdown: string };
-
-/** 観測に紐づけられる同卓の候補。 */
-export type EncounterChoice = { id: string; label: string };
 
 // 店舗・タグ・人物 -----------------------------------------------------------
 
@@ -146,8 +146,6 @@ export type EncounterRow = {
   clue: string | null;
   /** この区間に座っていた席。null は未設定 */
   seat: number | null;
-  /** この区間に紐づく観測 */
-  notes: Array<NoteListItem>;
 };
 
 export type SessionDetail = {
@@ -189,7 +187,15 @@ export type SettingsData = {
   highlights: HighlightSettings;
 };
 
-export type TrashKind = "venue" | "session" | "player" | "encounter" | "note" | "tag";
+export type TrashKind =
+  | "venue"
+  | "session"
+  | "player"
+  | "encounter"
+  | "playerNote"
+  | "venueNote"
+  | "sessionNote"
+  | "tag";
 
 export type TrashItem = {
   kind: TrashKind;

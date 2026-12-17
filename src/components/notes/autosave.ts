@@ -56,29 +56,6 @@ export async function discardAutosave(ownerId: string, noteId: string, storage: 
   }
 }
 
-/** 本人が保存先を確認した場合だけ、要確認を解除する。 */
-export async function repairAutosaveTarget(
-  draft: Draft,
-  target: NoteTarget,
-  targetLabel: string,
-  storage: DraftStorage,
-) {
-  const instance = controllers.get(draft.ownerId)?.get(draft.noteId);
-  if (instance) {
-    await instance.confirmTarget(target, targetLabel);
-  } else {
-    await storage.put({
-      ...draft,
-      target,
-      targetLabel,
-      status: "local",
-      targetState: "ready",
-      message: undefined,
-      generation: draft.generation + 1,
-    });
-  }
-}
-
 /** 端末への操作も送信も直列化し、送信中の追記を別世代として守る。 */
 export class Autosave {
   draft: Draft;
@@ -108,18 +85,13 @@ export class Autosave {
     return this.initialization;
   }
 
-  attach(connection: Connection, targetState: Draft["targetState"], editGroup: string) {
+  attach(connection: Connection) {
     this.connections.add(connection);
-    this.draft = { ...this.draft, editGroup };
-    this.setTargetState(targetState);
     if (this.restored) {
       this.publish();
     }
     return () => {
       this.connections.delete(connection);
-      if (this.connections.size === 0 && this.draft.targetState === "pending") {
-        this.setTargetState("ready");
-      }
       void this.flush();
       this.releaseIfIdle();
     };
@@ -142,11 +114,7 @@ export class Autosave {
   }
 
   private persist() {
-    // pending は開いている入力欄だけの状態。端末から再開するときは保存を試す。
-    const snapshot = {
-      ...this.draft,
-      targetState: this.draft.targetState === "pending" ? "ready" : this.draft.targetState,
-    };
+    const snapshot = this.draft;
     this.writes = this.writes.then(async () => {
       if (this.discarded) {
         return;
@@ -174,11 +142,7 @@ export class Autosave {
       return;
     }
     if (local?.ownerId === this.draft.ownerId) {
-      this.draft = {
-        ...local,
-        editGroup: this.draft.editGroup,
-        targetState: this.draft.targetState,
-      };
+      this.draft = local;
       this.dirty = true;
       if (
         server &&
@@ -241,34 +205,8 @@ export class Autosave {
     void this.persist();
   }
 
-  async confirmTarget(target: NoteTarget, targetLabel: string) {
-    this.draft = { ...this.draft, status: "local", targetState: "ready", message: undefined };
-    this.edit({ target, targetLabel });
-    await this.writes;
-  }
-
-  setTargetState(targetState: Draft["targetState"]) {
-    if (this.draft.targetState === targetState) {
-      return;
-    }
-    this.draft = { ...this.draft, targetState };
-    if (targetState === "failed") {
-      this.resetRetry();
-      this.draft = { ...this.draft, status: "review", message: "Choose where to save this again" };
-    }
-    this.publish();
-    if (this.dirty) {
-      void this.persist();
-    }
-  }
-
   private canSend() {
-    return (
-      !this.discarded &&
-      this.dirty &&
-      this.draft.status !== "review" &&
-      this.draft.targetState === "ready"
-    );
+    return !this.discarded && this.dirty && this.draft.status !== "review";
   }
 
   async flush(): Promise<void> {
@@ -360,9 +298,5 @@ export class Autosave {
 }
 
 function sameTarget(left: NoteTarget, right: NoteTarget) {
-  return (
-    left.kind === right.kind &&
-    left.targetId === right.targetId &&
-    (left.encounterId ?? null) === (right.encounterId ?? null)
-  );
+  return left.kind === right.kind && left.targetId === right.targetId;
 }

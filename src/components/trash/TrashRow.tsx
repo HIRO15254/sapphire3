@@ -23,7 +23,9 @@ const kindLabels = {
   session: "Session",
   player: "Player",
   encounter: "Encounter",
-  note: "Note",
+  playerNote: "Player note",
+  venueNote: "Venue note",
+  sessionNote: "Session note",
   tag: "Tag",
 } satisfies { [Kind in TrashKind]: string };
 

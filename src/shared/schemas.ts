@@ -142,37 +142,38 @@ export const createTableTagSchema = createTagSchema.extend({ playerId: id });
 
 export const NOTE_MAX_LENGTH = 100_000;
 
-export const noteTargetSchema = z
-  .object({
-    kind: z.enum(["summary", "observation", "venue", "session"]),
-    targetId: id,
-    encounterId: id.nullish(),
-  })
-  .refine((target) => target.kind === "observation" || !target.encounterId, {
-    message: "Only observations can be linked to an encounter",
-  });
+export const noteTargetSchema = z.object({
+  kind: z.enum(["summary", "observation", "venue", "session"]),
+  targetId: id,
+});
+const observedAtRule = {
+  message: "Only observations have an observation time",
+  path: ["observedAt"],
+};
 
 const markdown = z.string().max(NOTE_MAX_LENGTH, "The note is too long");
 
-export const createNoteSchema = z.object({
-  id,
-  /** 端末の下書きの本人と認証結果の照合専用 */
-  expectedUserId: id,
-  target: noteTargetSchema,
-  /** 下書きを書き始めた時刻 */
-  createdAt: ms,
-  observedAt: ms.nullable(),
-  markdown,
-  editGroup: id,
-});
-export const saveNoteSchema = z.object({
-  expectedUserId: id,
-  expectedVersion: version,
-  target: noteTargetSchema,
-  observedAt: ms.nullable(),
-  markdown,
-  editGroup: id,
-});
+export const createNoteSchema = z
+  .object({
+    id,
+    /** 端末の下書きの本人と認証結果の照合専用 */
+    expectedUserId: id,
+    target: noteTargetSchema,
+    /** 下書きを書き始めた時刻 */
+    createdAt: ms,
+    observedAt: ms.nullable(),
+    markdown,
+  })
+  .refine((note) => note.target.kind === "observation" || note.observedAt === null, observedAtRule);
+export const saveNoteSchema = z
+  .object({
+    expectedUserId: id,
+    expectedVersion: version,
+    target: noteTargetSchema,
+    observedAt: ms.nullable(),
+    markdown,
+  })
+  .refine((note) => note.target.kind === "observation" || note.observedAt === null, observedAtRule);
 /** メモ作成・保存の結果。 */
 export type NoteSaved = { id: string; version: number; updatedAt: number };
 
@@ -216,7 +217,16 @@ export const saveHighlightsSchema = z.object({
 
 // 論理削除と取り消し ---------------------------------------------------------
 
-export const trashKindSchema = z.enum(["venue", "session", "player", "encounter", "note", "tag"]);
+export const trashKindSchema = z.enum([
+  "venue",
+  "session",
+  "player",
+  "encounter",
+  "playerNote",
+  "venueNote",
+  "sessionNote",
+  "tag",
+]);
 
 export const deleteSchema = z.object({ kind: trashKindSchema, id, expectedVersion: version });
 

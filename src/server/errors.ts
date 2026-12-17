@@ -19,7 +19,15 @@ export const STALE_MESSAGE = "This was updated elsewhere. Check the latest state
  * （D1 の 0件更新はエラーにならないので、呼び出し側で必ず件数を確認する）
  */
 export async function rejectNoChange(
-  table: "venues" | "play_sessions" | "players" | "encounters" | "notes" | "tags",
+  table:
+    | "venues"
+    | "play_sessions"
+    | "players"
+    | "encounters"
+    | "player_notes"
+    | "venue_notes"
+    | "session_notes"
+    | "tags",
   ownerId: string,
   id: string,
   message = STALE_MESSAGE,

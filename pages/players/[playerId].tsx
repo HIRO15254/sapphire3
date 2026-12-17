@@ -27,6 +27,7 @@ import { NoteEditor } from "../../src/components/editor/NoteEditor";
 import { PlayerTags } from "../../src/components/players/PlayerTags";
 import { actionErrorMessage } from "../../src/lib/action-error";
 import { attempt } from "../../src/lib/attempt";
+import { newNoteUrl, noteUrl } from "../../src/lib/note-target";
 import { formString } from "../../src/lib/form-data";
 import { formatDateTime, formatDuration } from "../../src/shared/time";
 import type { Props } from "./[playerId].server";
@@ -120,8 +121,8 @@ function PlayerDetailPage(props: Props) {
             component={Link}
             href={
               summary
-                ? routeUrl("/notes/[noteId]", { params: { noteId: summary.id } })
-                : routeUrl("/notes/new", { query: { kind: "summary", targetId: player.id } })
+                ? noteUrl({ kind: "summary", targetId: player.id }, summary.id)
+                : newNoteUrl({ kind: "summary", targetId: player.id })
             }
             variant="default"
             size="sm"
@@ -171,7 +172,7 @@ function PlayerDetailPage(props: Props) {
               {observations.map((note) => (
                 <RowLink
                   key={note.id}
-                  href={routeUrl("/notes/[noteId]", { params: { noteId: note.id } })}
+                  href={noteUrl(note.target, note.id)}
                   label={note.excerpt || "No content"}
                   description={`${note.observedAt === null ? "Created" : "Observed"} ${formatDateTime(note.observedAt ?? note.createdAt, timezone)}`}
                 />
